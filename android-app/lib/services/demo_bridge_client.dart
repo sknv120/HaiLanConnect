@@ -24,6 +24,7 @@ class DemoBridgeApiClient extends BridgeApiClient {
   final void Function(ConsoleLogEntry entry)? onLogGenerated;
 
   int _tick = 0;
+  int _nextLogId = 1;
   int _serverUptimeMs = const Duration(days: 3, hours: 14, minutes: 22).inMilliseconds;
   int _vpsUptimeMs = const Duration(days: 42, hours: 8, minutes: 15).inMilliseconds;
 
@@ -35,6 +36,23 @@ class DemoBridgeApiClient extends BridgeApiClient {
 
   DemoBridgeApiClient({this.onLogGenerated}) : super(demoProfile) {
     _seedInitialState();
+  }
+
+  ConsoleLogEntry _makeLog({
+    required int timestampMs,
+    required String level,
+    required String logger,
+    required String message,
+    String thread = 'Server thread',
+  }) {
+    return ConsoleLogEntry(
+      id: _nextLogId++,
+      timestampMs: timestampMs,
+      level: level,
+      logger: logger,
+      thread: thread,
+      message: message,
+    );
   }
 
   void _seedInitialState() {
@@ -217,22 +235,23 @@ class DemoBridgeApiClient extends BridgeApiClient {
       ),
     ];
 
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
     _bannedPlayers = [
       BannedPlayerInfo(
         uuid: '9a001122-3344-5566-7788-9900aabbcc01',
         name: 'GriefBot_99',
         reason: '恶意高频破坏主城建筑',
         source: 'Hakimi_MC',
-        created: DateTime.now().subtract(const Duration(days: 5)).toIso8601String(),
-        expires: null,
+        createdAt: nowMs - const Duration(days: 5).inMilliseconds,
+        expiresAt: 0,
       ),
       BannedPlayerInfo(
         uuid: '9a001122-3344-5566-7788-9900aabbcc02',
         name: 'SpeedHack_X',
         reason: '检测到异常移动数据包 (AntiCheat)',
         source: 'Console',
-        created: DateTime.now().subtract(const Duration(hours: 9)).toIso8601String(),
-        expires: DateTime.now().add(const Duration(days: 6)).toIso8601String(),
+        createdAt: nowMs - const Duration(hours: 9).inMilliseconds,
+        expiresAt: nowMs + const Duration(days: 6).inMilliseconds,
       ),
     ];
 
@@ -246,10 +265,10 @@ class DemoBridgeApiClient extends BridgeApiClient {
         parents: ['admin'],
         permissionCount: 4,
         permissions: [
-          LpPermissionNode(key: '*', value: true),
-          LpPermissionNode(key: 'luckperms.*', value: true),
-          LpPermissionNode(key: 'lianjie.admin', value: true),
-          LpPermissionNode(key: 'worldedit.*', value: true),
+          LpPermissionNode(key: '*', value: true, temporary: false, expiryEpochSec: 0),
+          LpPermissionNode(key: 'luckperms.*', value: true, temporary: false, expiryEpochSec: 0),
+          LpPermissionNode(key: 'lianjie.admin', value: true, temporary: false, expiryEpochSec: 0),
+          LpPermissionNode(key: 'worldedit.*', value: true, temporary: false, expiryEpochSec: 0),
         ],
       ),
       const LpGroupInfo(
@@ -261,10 +280,15 @@ class DemoBridgeApiClient extends BridgeApiClient {
         parents: ['helper'],
         permissionCount: 4,
         permissions: [
-          LpPermissionNode(key: 'essentials.kick', value: true),
-          LpPermissionNode(key: 'essentials.ban', value: true),
-          LpPermissionNode(key: 'essentials.tp', value: true),
-          LpPermissionNode(key: 'coreprotect.inspect', value: true),
+          LpPermissionNode(key: 'essentials.kick', value: true, temporary: false, expiryEpochSec: 0),
+          LpPermissionNode(key: 'essentials.ban', value: true, temporary: false, expiryEpochSec: 0),
+          LpPermissionNode(key: 'essentials.tp', value: true, temporary: false, expiryEpochSec: 0),
+          LpPermissionNode(
+            key: 'coreprotect.inspect',
+            value: true,
+            temporary: false,
+            expiryEpochSec: 0,
+          ),
         ],
       ),
       const LpGroupInfo(
@@ -276,9 +300,14 @@ class DemoBridgeApiClient extends BridgeApiClient {
         parents: ['mvp'],
         permissionCount: 3,
         permissions: [
-          LpPermissionNode(key: 'essentials.mute', value: true),
-          LpPermissionNode(key: 'essentials.jail', value: true),
-          LpPermissionNode(key: 'essentials.helpop.receive', value: true),
+          LpPermissionNode(key: 'essentials.mute', value: true, temporary: false, expiryEpochSec: 0),
+          LpPermissionNode(key: 'essentials.jail', value: true, temporary: false, expiryEpochSec: 0),
+          LpPermissionNode(
+            key: 'essentials.helpop.receive',
+            value: true,
+            temporary: false,
+            expiryEpochSec: 0,
+          ),
         ],
       ),
       const LpGroupInfo(
@@ -290,9 +319,19 @@ class DemoBridgeApiClient extends BridgeApiClient {
         parents: ['vip'],
         permissionCount: 3,
         permissions: [
-          LpPermissionNode(key: 'essentials.fly', value: true),
-          LpPermissionNode(key: 'essentials.enderchest', value: true),
-          LpPermissionNode(key: 'essentials.sethome.multiple.mvp', value: true),
+          LpPermissionNode(key: 'essentials.fly', value: true, temporary: false, expiryEpochSec: 0),
+          LpPermissionNode(
+            key: 'essentials.enderchest',
+            value: true,
+            temporary: false,
+            expiryEpochSec: 0,
+          ),
+          LpPermissionNode(
+            key: 'essentials.sethome.multiple.mvp',
+            value: true,
+            temporary: false,
+            expiryEpochSec: 0,
+          ),
         ],
       ),
       const LpGroupInfo(
@@ -304,9 +343,19 @@ class DemoBridgeApiClient extends BridgeApiClient {
         parents: ['default'],
         permissionCount: 3,
         permissions: [
-          LpPermissionNode(key: 'essentials.hat', value: true),
-          LpPermissionNode(key: 'essentials.workbench', value: true),
-          LpPermissionNode(key: 'essentials.sethome.multiple.vip', value: true),
+          LpPermissionNode(key: 'essentials.hat', value: true, temporary: false, expiryEpochSec: 0),
+          LpPermissionNode(
+            key: 'essentials.workbench',
+            value: true,
+            temporary: false,
+            expiryEpochSec: 0,
+          ),
+          LpPermissionNode(
+            key: 'essentials.sethome.multiple.vip',
+            value: true,
+            temporary: false,
+            expiryEpochSec: 0,
+          ),
         ],
       ),
       const LpGroupInfo(
@@ -318,9 +367,9 @@ class DemoBridgeApiClient extends BridgeApiClient {
         parents: [],
         permissionCount: 3,
         permissions: [
-          LpPermissionNode(key: 'essentials.spawn', value: true),
-          LpPermissionNode(key: 'essentials.tpa', value: true),
-          LpPermissionNode(key: 'essentials.home', value: true),
+          LpPermissionNode(key: 'essentials.spawn', value: true, temporary: false, expiryEpochSec: 0),
+          LpPermissionNode(key: 'essentials.tpa', value: true, temporary: false, expiryEpochSec: 0),
+          LpPermissionNode(key: 'essentials.home', value: true, temporary: false, expiryEpochSec: 0),
         ],
       ),
     ];
@@ -334,91 +383,105 @@ class DemoBridgeApiClient extends BridgeApiClient {
           prefix: p.prefix,
           suffix: p.primaryGroup == 'mvp' ? ' &b✦' : '',
           groups: [
-            LpGroupMembership(group: p.primaryGroup, temporary: false),
+            LpInheritedGroup(group: p.primaryGroup, temporary: false, expiryEpochSec: 0),
             if (p.primaryGroup != 'default')
-              const LpGroupMembership(group: 'default', temporary: false),
+              const LpInheritedGroup(group: 'default', temporary: false, expiryEpochSec: 0),
           ],
           permissions: p.op
               ? const [
-                  LpPermissionNode(key: 'essentials.fly', value: true),
-                  LpPermissionNode(key: 'coreprotect.rollback', value: true),
+                  LpPermissionNode(
+                    key: 'essentials.fly',
+                    value: true,
+                    temporary: false,
+                    expiryEpochSec: 0,
+                  ),
+                  LpPermissionNode(
+                    key: 'coreprotect.rollback',
+                    value: true,
+                    temporary: false,
+                    expiryEpochSec: 0,
+                  ),
                 ]
               : const [
-                  LpPermissionNode(key: 'essentials.back', value: true),
+                  LpPermissionNode(
+                    key: 'essentials.back',
+                    value: true,
+                    temporary: false,
+                    expiryEpochSec: 0,
+                  ),
                 ],
         ),
     };
 
-    final now = DateTime.now().millisecondsSinceEpoch;
     _logs = [
-      ConsoleLogEntry(
-        timestamp: now - 540000,
+      _makeLog(
+        timestampMs: nowMs - 540000,
         level: 'INFO',
         logger: 'Paper',
         message: 'Starting minecraft server version 1.21.4 (Paper-192)',
       ),
-      ConsoleLogEntry(
-        timestamp: now - 510000,
+      _makeLog(
+        timestampMs: nowMs - 510000,
         level: 'INFO',
         logger: 'Vault',
         message: '[Economy] Essentials Economy found: Waiting -> Hooked successfully',
       ),
-      ConsoleLogEntry(
-        timestamp: now - 495000,
+      _makeLog(
+        timestampMs: nowMs - 495000,
         level: 'INFO',
         logger: 'LuckPerms',
         message: 'Loaded 6 permission groups & synced SQL storage in 42ms',
       ),
-      ConsoleLogEntry(
-        timestamp: now - 480000,
+      _makeLog(
+        timestampMs: nowMs - 480000,
         level: 'INFO',
         logger: 'LianJieBridge',
         message: 'Bridge HTTP & WebSocket server listening on 0.0.0.0:25580 (Vault + LuckPerms linked)',
       ),
-      ConsoleLogEntry(
-        timestamp: now - 390000,
+      _makeLog(
+        timestampMs: nowMs - 390000,
         level: 'INFO',
         logger: 'Server',
         message: 'Done (4.82s)! For help, type "help"',
       ),
-      ConsoleLogEntry(
-        timestamp: now - 260000,
+      _makeLog(
+        timestampMs: nowMs - 260000,
         level: 'INFO',
         logger: 'Server',
         message: 'Hakimi_MC joined the game (world: 128, 72, -244)',
       ),
-      ConsoleLogEntry(
-        timestamp: now - 210000,
+      _makeLog(
+        timestampMs: nowMs - 210000,
         level: 'INFO',
         logger: 'Server',
         message: 'Sakura_Tea joined the game',
       ),
-      ConsoleLogEntry(
-        timestamp: now - 165000,
+      _makeLog(
+        timestampMs: nowMs - 165000,
         level: 'WARN',
         logger: 'PaperWatchdog',
         message: 'Chunk [-14, 22] in world_nether took 31.4ms (82 entities)',
       ),
-      ConsoleLogEntry(
-        timestamp: now - 120000,
+      _makeLog(
+        timestampMs: nowMs - 120000,
         level: 'INFO',
         logger: 'Vault',
         message: 'Transaction: Sakura_Tea paid Alex_Builder \$1,200.00 (ShopChest)',
       ),
-      ConsoleLogEntry(
-        timestamp: now - 78000,
+      _makeLog(
+        timestampMs: nowMs - 78000,
         level: 'INFO',
         logger: 'LuckPerms',
         message: 'Updated group "mvp" metadata prefix -> "&b[MVP] "',
       ),
-      ConsoleLogEntry(
-        timestamp: now - 35000,
+      _makeLog(
+        timestampMs: nowMs - 35000,
         level: 'INFO',
         logger: 'Chat',
         message: '<Steve_CN> 主城交易所刚补完货，欢迎来逛！',
       ),
-      ConsoleLogEntry(
-        timestamp: now - 14000,
+      _makeLog(
+        timestampMs: nowMs - 14000,
         level: 'INFO',
         logger: 'LianJieBridge',
         message: 'Android client connected via WSS (demo.hailan.mc · 21ms)',
@@ -457,6 +520,7 @@ class DemoBridgeApiClient extends BridgeApiClient {
       _serverUptimeMs += 1500;
       _vpsUptimeMs += 1500;
     }
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
     final t = _tick * 0.42;
     final sysCpu = (33.4 + 10.2 * math.sin(t) + 4.8 * math.cos(t * 1.7)).clamp(14.0, 82.0);
     final procCpu = (sysCpu * 0.68 + 2.4 * math.sin(t * 1.3)).clamp(9.0, 62.0);
@@ -473,14 +537,15 @@ class DemoBridgeApiClient extends BridgeApiClient {
     const swapUsed = 384 * 1024 * 1024;
 
     final tps1m = (19.98 - 0.14 * math.max(0.0, math.sin(t * 0.9))).clamp(19.4, 20.0);
-    final mspt = (12.4 + 3.6 * (0.5 + 0.5 * math.sin(t * 1.1)));
+    final mspt = 12.4 + 3.6 * (0.5 + 0.5 * math.sin(t * 1.1));
 
     return OverviewData(
-      timestamp: DateTime.now().millisecondsSinceEpoch,
-      server: ServerMetrics(
+      timestampMs: nowMs,
+      server: ServerMetricsInfo(
         name: '海蓝生存服 · 演示节点',
         version: 'git-Paper-192 (MC: 1.21.4)',
         bukkitVersion: 'Paper 1.21.4',
+        motd: '海蓝原版生存 · 液态玻璃远程运维',
         port: 25565,
         onlinePlayers: _onlinePlayers.length,
         maxPlayers: 100,
@@ -489,13 +554,13 @@ class DemoBridgeApiClient extends BridgeApiClient {
         tps15m: 19.97,
         mspt: mspt,
         uptimeMs: _serverUptimeMs,
+        startedAtEpochMs: nowMs - _serverUptimeMs,
         worldsCount: 3,
         loadedChunks: 1482 + (_tick % 17) * 3,
         totalEntities: 642 + (_tick % 23) * 4,
       ),
-      vps: VpsMetrics(
+      vps: VpsMetricsInfo(
         osName: 'Ubuntu 24.04.2 LTS',
-        osVersion: '6.8.0-51-generic',
         osArch: 'amd64',
         hostname: 'hk-node-01',
         cpuCores: 8,
@@ -512,18 +577,19 @@ class DemoBridgeApiClient extends BridgeApiClient {
         swapUsedBytes: swapUsed,
         vpsUptimeMs: _vpsUptimeMs,
       ),
-      jvm: JvmMetrics(
+      jvm: JvmMetricsInfo(
         javaVersion: '21.0.5',
         heapUsedBytes: usedHeap,
         heapCommittedBytes: (maxHeap * 0.72).round(),
         heapMaxBytes: maxHeap,
         heapUsagePercent: heapRatio * 100.0,
-        nonHeapUsedBytes: 218 * 1024 * 1024,
         threadCount: 94,
       ),
       integrations: const IntegrationsInfo(
         vaultAvailable: true,
         economyProvider: 'EssentialsX Economy',
+        currencySingular: '金币',
+        currencyPlural: '金币',
         luckPermsAvailable: true,
       ),
     );
@@ -541,8 +607,8 @@ class DemoBridgeApiClient extends BridgeApiClient {
       ('INFO', 'LuckPerms', 'Synchronized group permissions cache across context'),
     ];
     final picked = pool[(_tick ~/ 4) % pool.length];
-    final entry = ConsoleLogEntry(
-      timestamp: DateTime.now().millisecondsSinceEpoch,
+    final entry = _makeLog(
+      timestampMs: DateTime.now().millisecondsSinceEpoch,
       level: picked.$1,
       logger: picked.$2,
       message: picked.$3,
@@ -604,15 +670,14 @@ class DemoBridgeApiClient extends BridgeApiClient {
     String value = '',
     int durationMinutes = 0,
   }) async {
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
     if (action == 'broadcast') {
-      _appendLog(
-        ConsoleLogEntry(
-          timestamp: DateTime.now().millisecondsSinceEpoch,
-          level: 'INFO',
-          logger: 'Broadcast',
-          message: '[全服公告] $value',
-        ),
-      );
+      _appendLog(_makeLog(
+        timestampMs: nowMs,
+        level: 'INFO',
+        logger: 'Broadcast',
+        message: '[全服公告] $value',
+      ));
       return '演示模式：已广播全服公告';
     }
     if (action == 'unban') {
@@ -621,14 +686,12 @@ class DemoBridgeApiClient extends BridgeApiClient {
         (b) => b.uuid == target || b.name.toLowerCase() == target.toLowerCase(),
       );
       if (_bannedPlayers.length < before) {
-        _appendLog(
-          ConsoleLogEntry(
-            timestamp: DateTime.now().millisecondsSinceEpoch,
-            level: 'INFO',
-            logger: 'BanManager',
-            message: 'Unbanned player $target (demo)',
-          ),
-        );
+        _appendLog(_makeLog(
+          timestampMs: nowMs,
+          level: 'INFO',
+          logger: 'BanManager',
+          message: 'Unbanned player $target (demo)',
+        ));
         return '已解除封禁 $target';
       }
       throw ApiException(404, '未在封禁列表中找到 $target');
@@ -642,8 +705,8 @@ class DemoBridgeApiClient extends BridgeApiClient {
       case 'gamemode':
         final gm = value.toUpperCase();
         _onlinePlayers[idx] = _copyPlayer(p, gameMode: gm);
-        _appendLog(ConsoleLogEntry(
-          timestamp: DateTime.now().millisecondsSinceEpoch,
+        _appendLog(_makeLog(
+          timestampMs: nowMs,
           level: 'INFO',
           logger: 'Server',
           message: 'Set ${p.name} game mode to $gm',
@@ -659,8 +722,8 @@ class DemoBridgeApiClient extends BridgeApiClient {
         _onlinePlayers[idx] = _copyPlayer(p, op: false);
         return '已取消 ${p.name} 的 OP 权限';
       case 'msg':
-        _appendLog(ConsoleLogEntry(
-          timestamp: DateTime.now().millisecondsSinceEpoch,
+        _appendLog(_makeLog(
+          timestampMs: nowMs,
           level: 'INFO',
           logger: 'Msg',
           message: '[Console -> ${p.name}] $value',
@@ -670,8 +733,8 @@ class DemoBridgeApiClient extends BridgeApiClient {
         return '已将 ${p.name} 传送至 $value';
       case 'kick':
         _onlinePlayers.removeAt(idx);
-        _appendLog(ConsoleLogEntry(
-          timestamp: DateTime.now().millisecondsSinceEpoch,
+        _appendLog(_makeLog(
+          timestampMs: nowMs,
           level: 'WARN',
           logger: 'Server',
           message: '${p.name} was kicked: ${reason.isEmpty ? "Kicked by admin" : reason}',
@@ -686,14 +749,14 @@ class DemoBridgeApiClient extends BridgeApiClient {
             name: p.name,
             reason: reason.isEmpty ? '违反服务器规则' : reason,
             source: 'LianJie Demo',
-            created: DateTime.now().toIso8601String(),
-            expires: durationMinutes > 0
-                ? DateTime.now().add(Duration(minutes: durationMinutes)).toIso8601String()
-                : null,
+            createdAt: nowMs,
+            expiresAt: durationMinutes > 0
+                ? nowMs + Duration(minutes: durationMinutes).inMilliseconds
+                : 0,
           ),
         );
-        _appendLog(ConsoleLogEntry(
-          timestamp: DateTime.now().millisecondsSinceEpoch,
+        _appendLog(_makeLog(
+          timestampMs: nowMs,
           level: 'WARN',
           logger: 'BanManager',
           message: 'Banned ${p.name} (${reason.isEmpty ? "No reason" : reason})',
@@ -751,8 +814,8 @@ class DemoBridgeApiClient extends BridgeApiClient {
     };
     final formatted = _fmtCurrency(next);
     _onlinePlayers[idx] = _copyPlayer(p, balance: next, balanceFormatted: formatted);
-    _appendLog(ConsoleLogEntry(
-      timestamp: DateTime.now().millisecondsSinceEpoch,
+    _appendLog(_makeLog(
+      timestampMs: DateTime.now().millisecondsSinceEpoch,
       level: 'INFO',
       logger: 'Vault',
       message: 'Economy $operation ${_fmtCurrency(amount)} for ${p.name} -> $formatted',
@@ -825,7 +888,17 @@ class DemoBridgeApiClient extends BridgeApiClient {
         break;
       case 'add_perm':
         perms.removeWhere((p) => p.key == node);
-        perms.add(LpPermissionNode(key: node, value: value));
+        final exp = durationSeconds > 0
+            ? (DateTime.now().millisecondsSinceEpoch ~/ 1000) + durationSeconds
+            : 0;
+        perms.add(
+          LpPermissionNode(
+            key: node,
+            value: value,
+            temporary: durationSeconds > 0,
+            expiryEpochSec: exp,
+          ),
+        );
         break;
       case 'remove_perm':
         perms.removeWhere((p) => p.key == node);
@@ -876,27 +949,47 @@ class DemoBridgeApiClient extends BridgeApiClient {
     var primary = cur.primaryGroup;
     var prefix = cur.prefix;
     var suffix = cur.suffix;
-    var groups = List<LpGroupMembership>.from(cur.groups);
+    var groups = List<LpInheritedGroup>.from(cur.groups);
     var perms = List<LpPermissionNode>.from(cur.permissions);
+
+    final expSec = durationSeconds > 0
+        ? (DateTime.now().millisecondsSinceEpoch ~/ 1000) + durationSeconds
+        : 0;
 
     switch (action) {
       case 'set_primary_group':
         primary = target;
         if (!groups.any((g) => g.group == target)) {
-          groups.insert(0, LpGroupMembership(group: target, temporary: false));
+          groups.insert(
+            0,
+            LpInheritedGroup(group: target, temporary: false, expiryEpochSec: 0),
+          );
         }
         _onlinePlayers[idx] = _copyPlayer(p, primaryGroup: target);
         break;
       case 'add_group':
         groups.removeWhere((g) => g.group == target);
-        groups.add(LpGroupMembership(group: target, temporary: durationSeconds > 0));
+        groups.add(
+          LpInheritedGroup(
+            group: target,
+            temporary: durationSeconds > 0,
+            expiryEpochSec: expSec,
+          ),
+        );
         break;
       case 'remove_group':
         groups.removeWhere((g) => g.group == target);
         break;
       case 'add_perm':
         perms.removeWhere((n) => n.key == target);
-        perms.add(LpPermissionNode(key: target, value: value));
+        perms.add(
+          LpPermissionNode(
+            key: target,
+            value: value,
+            temporary: durationSeconds > 0,
+            expiryEpochSec: expSec,
+          ),
+        );
         break;
       case 'remove_perm':
         perms.removeWhere((n) => n.key == target);
@@ -939,9 +1032,9 @@ class DemoBridgeApiClient extends BridgeApiClient {
   @override
   Future<String> sendConsoleCommand(String command) async {
     final clean = command.trim().replaceFirst(RegExp(r'^/'), '');
-    final now = DateTime.now().millisecondsSinceEpoch;
-    _appendLog(ConsoleLogEntry(
-      timestamp: now,
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    _appendLog(_makeLog(
+      timestampMs: nowMs,
       level: 'INFO',
       logger: 'RemoteCmd',
       message: '> /$clean',
@@ -966,8 +1059,8 @@ class DemoBridgeApiClient extends BridgeApiClient {
       reply = 'Executed "/$clean" on main server thread (Demo Mode).';
     }
 
-    _appendLog(ConsoleLogEntry(
-      timestamp: now + 20,
+    _appendLog(_makeLog(
+      timestampMs: nowMs + 20,
       level: 'INFO',
       logger: 'Server',
       message: reply,
