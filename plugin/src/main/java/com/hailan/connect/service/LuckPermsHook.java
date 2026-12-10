@@ -1,4 +1,4 @@
-package com.lianjie.bridge.service;
+package com.hailan.connect.service;
 
 import net.luckperms.api.LuckPerms;
 import net.luckperms.api.cacheddata.CachedMetaData;

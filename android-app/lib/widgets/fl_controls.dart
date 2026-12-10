@@ -261,18 +261,21 @@ class FlConnectedButtonBar<T> extends StatelessWidget {
   final List<(T value, String label)> items;
   final T selected;
   final ValueChanged<T> onChanged;
+  final bool compact;
 
   const FlConnectedButtonBar({
     super.key,
     required this.items,
     required this.selected,
     required this.onChanged,
+    this.compact = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final idleFill = context.flRaisedSurfaceLevel.colorOf(scheme);
+    final outerRadius = compact ? 15.0 : 18.0;
 
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -281,8 +284,8 @@ class FlConnectedButtonBar<T> extends StatelessWidget {
         final active = item.$1 == selected;
         final isFirst = i == 0;
         final isLast = i == items.length - 1;
-        const outer = Radius.circular(18);
-        final inner = Radius.circular(active ? 18 : 8);
+        final outer = Radius.circular(outerRadius);
+        final inner = Radius.circular(active ? outerRadius : (compact ? 7 : 8));
 
         final radius = BorderRadius.only(
           topLeft: isFirst ? outer : inner,
@@ -304,8 +307,8 @@ class FlConnectedButtonBar<T> extends StatelessWidget {
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 220),
               curve: Curves.easeOutCubic,
-              height: 36,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
+              height: compact ? 30 : 36,
+              padding: EdgeInsets.symmetric(horizontal: compact ? 11 : 14),
               alignment: Alignment.center,
               decoration: ShapeDecoration(
                 color: active ? scheme.primary : idleFill,
@@ -314,7 +317,7 @@ class FlConnectedButtonBar<T> extends StatelessWidget {
               child: Text(
                 item.$2,
                 style: TextStyle(
-                  fontSize: 12.5,
+                  fontSize: compact ? 11.5 : 12.5,
                   fontWeight: FontWeight.w700,
                   color: active ? scheme.onPrimary : scheme.onSurfaceVariant,
                 ),

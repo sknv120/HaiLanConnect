@@ -1,4 +1,4 @@
-package com.lianjie.app
+package com.hailan.connect
 
 import io.flutter.embedding.android.FlutterActivity
 

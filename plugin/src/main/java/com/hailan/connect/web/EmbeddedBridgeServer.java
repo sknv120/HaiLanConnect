@@ -1,13 +1,13 @@
-package com.lianjie.bridge.web;
+package com.hailan.connect.web;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.lianjie.bridge.config.BridgeConfig;
-import com.lianjie.bridge.service.ConsoleService;
-import com.lianjie.bridge.service.EconomyService;
-import com.lianjie.bridge.service.LuckPermsService;
-import com.lianjie.bridge.service.SystemMetricsService;
+import com.hailan.connect.config.BridgeConfig;
+import com.hailan.connect.service.ConsoleService;
+import com.hailan.connect.service.EconomyService;
+import com.hailan.connect.service.LuckPermsService;
+import com.hailan.connect.service.SystemMetricsService;
 import io.netty.bootstrap.ServerBootstrap;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;

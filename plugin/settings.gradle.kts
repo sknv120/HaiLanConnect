@@ -1,1 +1,1 @@
-rootProject.name = "LianJieBridge"
+rootProject.name = "HaiLanConnect"

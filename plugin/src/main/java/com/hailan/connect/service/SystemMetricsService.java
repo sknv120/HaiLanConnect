@@ -1,6 +1,6 @@
-package com.lianjie.bridge.service;
+package com.hailan.connect.service;
 
-import com.lianjie.bridge.config.BridgeConfig;
+import com.hailan.connect.config.BridgeConfig;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.World;
@@ -13,6 +13,12 @@ import java.lang.management.RuntimeMXBean;
 import java.net.InetAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -23,11 +29,20 @@ public final class SystemMetricsService {
     private static final Path PROC_MEMINFO = Path.of("/proc/meminfo");
     private static final Path PROC_UPTIME = Path.of("/proc/uptime");
     private static final Path PROC_LOADAVG = Path.of("/proc/loadavg");
+    private static final int RECENT_HEATMAP_CAPACITY = 60;
+    private static final int WEEKLY_ROWS = 7;
+    private static final int WEEKLY_COLS = 12;
 
     private final Object cpuLock = new Object();
     private long prevTotalCpuTicks = -1L;
     private long prevIdleCpuTicks = -1L;
+    private long lastCpuSampleEpochMs = 0L;
     private volatile double lastSystemCpuPercent = 0.0;
+
+    private final Object heatmapLock = new Object();
+    private final Deque<RecentHeatmapPoint> recentHeatmap = new ArrayDeque<>(RECENT_HEATMAP_CAPACITY);
+    private final WeeklyBucket[] weeklyBuckets = new WeeklyBucket[WEEKLY_ROWS * WEEKLY_COLS];
+    private long lastRecordedEpochMs = 0L;
 
     private final String hostname;
     private final long startedAtEpochMs;
@@ -39,8 +54,69 @@ public final class SystemMetricsService {
     public SystemMetricsService() {
         this.hostname = resolveHostname();
         this.startedAtEpochMs = ManagementFactory.getRuntimeMXBean().getStartTime();
-        // Prime /proc/stat delta so the first real poll has a valid baseline
+        for (int i = 0; i < weeklyBuckets.length; i++) {
+            weeklyBuckets[i] = new WeeklyBucket();
+        }
+        // Prime /proc/stat baseline without recording a bogus 0%-CPU boot heatmap point
         sampleSystemCpuPercent();
+    }
+
+    /**
+     * Safe to invoke off the Paper main thread to keep VPS CPU/RAM & heatmap history fresh
+     * even when no Android client is actively connected.
+     */
+    public void sampleAsyncSystemMetrics() {
+        double cpu = sampleSystemCpuPercent();
+        MemInfo mem = readMemoryInfo(ManagementFactory.getOperatingSystemMXBean());
+        double ramPct = mem.totalBytes > 0
+                ? clampPercent((double) mem.usedBytes * 100.0 / (double) mem.totalBytes)
+                : 0.0;
+
+        long now = System.currentTimeMillis();
+        ServerSnapshot snap = this.serverSnapshot;
+        double loadScore = computeCompositeIntensity(cpu, ramPct, snap.tps1m, snap.mspt, snap.onlinePlayers, snap.maxPlayers);
+
+        synchronized (heatmapLock) {
+            // Avoid duplicate samples within the same second
+            if (now - lastRecordedEpochMs < 900L && !recentHeatmap.isEmpty()) {
+                return;
+            }
+            lastRecordedEpochMs = now;
+            if (recentHeatmap.size() >= RECENT_HEATMAP_CAPACITY) {
+                recentHeatmap.removeFirst();
+            }
+            recentHeatmap.addLast(new RecentHeatmapPoint(
+                    now,
+                    round2(cpu),
+                    round2(ramPct),
+                    snap.tps1m,
+                    snap.onlinePlayers,
+                    round2(loadScore)
+            ));
+
+            ZonedDateTime zdt = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault());
+            int dayIdx = zdt.getDayOfWeek().getValue() - 1; // 0 = Mon .. 6 = Sun
+            int slotIdx = Math.min(WEEKLY_COLS - 1, zdt.getHour() / 2);
+            WeeklyBucket bucket = weeklyBuckets[dayIdx * WEEKLY_COLS + slotIdx];
+            bucket.record(now, cpu, snap.onlinePlayers, loadScore);
+        }
+    }
+
+    private static double computeCompositeIntensity(
+            double cpuPct,
+            double ramPct,
+            double tps1m,
+            double mspt,
+            int onlinePlayers,
+            int maxPlayers
+    ) {
+        double cpuNorm = clampPercent(cpuPct) / 100.0;
+        double msptNorm = Math.min(1.0, Math.max(0.0, mspt / 50.0));
+        double tpsPenalty = Math.min(1.0, Math.max(0.0, (20.0 - tps1m) / 6.0));
+        double playerNorm = maxPlayers > 0 ? Math.min(1.0, (double) onlinePlayers / Math.max(10.0, maxPlayers * 0.5)) : 0.0;
+        double ramNorm = clampPercent(ramPct) / 100.0;
+        double composite = cpuNorm * 0.45 + msptNorm * 0.25 + playerNorm * 0.15 + ramNorm * 0.15 + tpsPenalty * 0.20;
+        return Math.max(0.0, Math.min(1.0, composite));
     }
 
     /**
@@ -136,7 +212,49 @@ public final class SystemMetricsService {
         root.put("vps", vpsMap);
         root.put("jvm", jvmMap);
         root.put("integrations", integrations);
+        root.put("heatmap", buildHeatmapPayload());
         return root;
+    }
+
+    private Map<String, Object> buildHeatmapPayload() {
+        List<Map<String, Object>> recentList = new ArrayList<>(RECENT_HEATMAP_CAPACITY);
+        List<Map<String, Object>> weeklyList = new ArrayList<>(WEEKLY_ROWS * WEEKLY_COLS);
+        long now = System.currentTimeMillis();
+        long staleCutoffMs = 7L * 24L * 3600L * 1000L;
+
+        synchronized (heatmapLock) {
+            for (RecentHeatmapPoint p : recentHeatmap) {
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("ts", p.timestampMs);
+                item.put("cpu", p.cpuPercent);
+                item.put("ram", p.ramPercent);
+                item.put("tps", p.tps1m);
+                item.put("players", p.onlinePlayers);
+                item.put("intensity", p.intensity);
+                recentList.add(item);
+            }
+            for (int day = 0; day < WEEKLY_ROWS; day++) {
+                for (int slot = 0; slot < WEEKLY_COLS; slot++) {
+                    WeeklyBucket b = weeklyBuckets[day * WEEKLY_COLS + slot];
+                    boolean stale = b.lastUpdatedMs > 0 && (now - b.lastUpdatedMs) > staleCutoffMs;
+                    Map<String, Object> cell = new LinkedHashMap<>();
+                    cell.put("day", day);
+                    cell.put("slot", slot);
+                    cell.put("intensity", stale || b.samples == 0 ? 0.0 : round2(b.avgIntensity()));
+                    cell.put("peakPlayers", stale ? 0 : b.peakPlayers);
+                    cell.put("avgCpu", stale || b.samples == 0 ? 0.0 : round2(b.avgCpu()));
+                    cell.put("samples", stale ? 0 : b.samples);
+                    weeklyList.add(cell);
+                }
+            }
+        }
+
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("recent", recentList);
+        map.put("weeklyRows", WEEKLY_ROWS);
+        map.put("weeklyCols", WEEKLY_COLS);
+        map.put("weekly", weeklyList);
+        return map;
     }
 
     private Map<String, Object> buildVpsMetrics() {
@@ -161,9 +279,10 @@ public final class SystemMetricsService {
         vps.put("totalMemoryBytes", mem.totalBytes);
         vps.put("usedMemoryBytes", mem.usedBytes);
         vps.put("availableMemoryBytes", mem.availableBytes);
-        vps.put("memoryUsagePercent", mem.totalBytes > 0
+        double ramPct = mem.totalBytes > 0
                 ? round2((double) mem.usedBytes * 100.0 / (double) mem.totalBytes)
-                : 0.0);
+                : 0.0;
+        vps.put("memoryUsagePercent", ramPct);
         vps.put("swapTotalBytes", mem.swapTotalBytes);
         vps.put("swapUsedBytes", mem.swapUsedBytes);
         vps.put("vpsUptimeMs", vpsUptimeMs);
@@ -189,6 +308,10 @@ public final class SystemMetricsService {
 
     private double sampleSystemCpuPercent() {
         synchronized (cpuLock) {
+            long nowMs = System.currentTimeMillis();
+            if (lastCpuSampleEpochMs > 0L && (nowMs - lastCpuSampleEpochMs) < 500L) {
+                return lastSystemCpuPercent;
+            }
             if (Files.isReadable(PROC_STAT)) {
                 try {
                     List<String> lines = Files.readAllLines(PROC_STAT);
@@ -215,6 +338,7 @@ public final class SystemMetricsService {
                                     double pct = ((double) (totalDelta - idleDelta) / (double) totalDelta) * 100.0;
                                     lastSystemCpuPercent = clampPercent(pct);
                                 }
+                                lastCpuSampleEpochMs = nowMs;
                             }
                             prevTotalCpuTicks = total;
                             prevIdleCpuTicks = idleAll;
@@ -231,6 +355,7 @@ public final class SystemMetricsService {
                 double load = sunBean.getCpuLoad();
                 if (load >= 0.0) {
                     lastSystemCpuPercent = clampPercent(load * 100.0);
+                    lastCpuSampleEpochMs = nowMs;
                     return lastSystemCpuPercent;
                 }
             }
@@ -391,6 +516,49 @@ public final class SystemMetricsService {
             long swapTotalBytes,
             long swapUsedBytes
     ) {
+    }
+
+    private record RecentHeatmapPoint(
+            long timestampMs,
+            double cpuPercent,
+            double ramPercent,
+            double tps1m,
+            int onlinePlayers,
+            double intensity
+    ) {
+    }
+
+    private static final class WeeklyBucket {
+        private long lastUpdatedMs = 0L;
+        private int samples = 0;
+        private double cpuSum = 0.0;
+        private double intensitySum = 0.0;
+        private int peakPlayers = 0;
+
+        void record(long nowMs, double cpu, int players, double intensity) {
+            // Reset bucket if it belongs to a previous week (> 6 days old)
+            if (lastUpdatedMs > 0L && (nowMs - lastUpdatedMs) > 6L * 24L * 3600L * 1000L) {
+                samples = 0;
+                cpuSum = 0.0;
+                intensitySum = 0.0;
+                peakPlayers = 0;
+            }
+            lastUpdatedMs = nowMs;
+            samples++;
+            cpuSum += cpu;
+            intensitySum += intensity;
+            if (players > peakPlayers) {
+                peakPlayers = players;
+            }
+        }
+
+        double avgCpu() {
+            return samples > 0 ? cpuSum / samples : 0.0;
+        }
+
+        double avgIntensity() {
+            return samples > 0 ? intensitySum / samples : 0.0;
+        }
     }
 
     private record ServerSnapshot(

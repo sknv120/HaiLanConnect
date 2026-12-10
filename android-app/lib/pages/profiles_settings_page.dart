@@ -82,7 +82,7 @@ class ProfilesSettingsPage extends StatelessWidget {
                     obscureText: obscureToken,
                     decoration: InputDecoration(
                       labelText: '安全令牌 (Token)',
-                      hintText: '来自服务端 /lianjie token',
+                      hintText: '来自服务端 /hailan token',
                       suffixIcon: IconButton(
                         icon: Icon(obscureToken ? Icons.visibility_off : Icons.visibility),
                         onPressed: () => setInner(() => obscureToken = !obscureToken),
@@ -162,8 +162,9 @@ class ProfilesSettingsPage extends StatelessWidget {
   Future<void> _openImportUriDialog(BuildContext context) async {
     final ctrl = TextEditingController();
     final clip = await Clipboard.getData(Clipboard.kTextPlain);
-    if (clip?.text != null && clip!.text!.trim().startsWith('lianjie://')) {
-      ctrl.text = clip.text!.trim();
+    final clipText = clip?.text?.trim() ?? '';
+    if (clipText.startsWith('hailan://') || clipText.startsWith('lianjie://')) {
+      ctrl.text = clipText;
     }
 
     if (!context.mounted) return;
@@ -176,7 +177,7 @@ class ProfilesSettingsPage extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '在服务端控制台执行 /lianjie uri 获取链接并粘贴到下方：',
+              '在服务端控制台执行 /hailan uri 获取链接并粘贴到下方：',
               style: FlText.footnote(ctx),
             ),
             const SizedBox(height: 12),
@@ -184,7 +185,7 @@ class ProfilesSettingsPage extends StatelessWidget {
               controller: ctrl,
               maxLines: 3,
               decoration: const InputDecoration(
-                hintText: 'lianjie://connect?host=...&port=25580&token=...',
+                hintText: 'hailan://connect?host=...&port=25580&token=...',
               ),
             ),
           ],
@@ -202,7 +203,7 @@ class ProfilesSettingsPage extends StatelessWidget {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: const Text('链接格式无效，请确认以 lianjie://connect? 开头并包含 host 与 token'),
+            content: const Text('链接格式无效，请确认以 hailan://connect? 开头并包含 host 与 token'),
             backgroundColor: Theme.of(context).colorScheme.error,
           ),
         );
@@ -572,7 +573,7 @@ class ProfilesSettingsPage extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.all(16),
               child: Text(
-                'LianJie v1.1.0 · Liquid Glass Edition\n配合 Paper 1.21.x 插件 LianJieBridge 使用，实时监控 VPS CPU / 内存 / 运行时长与 TPS，并集成 Vault 经济、LuckPerms 权限组、玩家控制与流式控制台。',
+                'HaiLanConnect v1.2.0 · Liquid Glass Edition\n配合 Paper 1.21.x 插件 HaiLanConnect 使用，实时监控 VPS CPU / 内存 / 负载热力图 / 运行时长与 TPS，并集成 Vault 经济、LuckPerms 权限组、玩家控制与流式控制台。',
                 style: FlText.footnote(context).copyWith(height: 1.55),
               ),
             ),

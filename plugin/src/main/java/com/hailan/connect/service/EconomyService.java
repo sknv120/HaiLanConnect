@@ -1,4 +1,4 @@
-package com.lianjie.bridge.service;
+package com.hailan.connect.service;
 
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;

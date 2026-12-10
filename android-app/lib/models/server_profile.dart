@@ -29,7 +29,7 @@ class ServerProfile {
 
   String toShareUri() {
     return Uri(
-      scheme: 'lianjie',
+      scheme: 'hailan',
       host: 'connect',
       queryParameters: {
         'host': host,
@@ -86,7 +86,8 @@ class ServerProfile {
     if (trimmed.isEmpty) return null;
     try {
       final uri = Uri.parse(trimmed);
-      if (uri.scheme.toLowerCase() != 'lianjie') return null;
+      final scheme = uri.scheme.toLowerCase();
+      if (scheme != 'hailan' && scheme != 'lianjie') return null;
       final host = (uri.queryParameters['host'] ?? '').trim();
       final token = (uri.queryParameters['token'] ?? '').trim();
       final port = int.tryParse(uri.queryParameters['port'] ?? '25580') ?? 25580;

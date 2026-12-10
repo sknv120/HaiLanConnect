@@ -5,6 +5,7 @@ class MetricSample {
   final double vpsRamPercent;
   final double jvmHeapPercent;
   final double tps;
+  final int onlinePlayers;
 
   const MetricSample({
     required this.timestamp,
@@ -13,7 +14,97 @@ class MetricSample {
     required this.vpsRamPercent,
     required this.jvmHeapPercent,
     required this.tps,
+    this.onlinePlayers = 0,
   });
+}
+
+class HeatmapPoint {
+  final int timestampMs;
+  final double cpu;
+  final double ram;
+  final double tps;
+  final int players;
+  final double intensity;
+
+  const HeatmapPoint({
+    required this.timestampMs,
+    required this.cpu,
+    required this.ram,
+    required this.tps,
+    required this.players,
+    required this.intensity,
+  });
+
+  factory HeatmapPoint.fromJson(Map<String, dynamic> json) {
+    return HeatmapPoint(
+      timestampMs: _toInt(json['ts']),
+      cpu: _toDouble(json['cpu']),
+      ram: _toDouble(json['ram']),
+      tps: _toDouble(json['tps'], 20.0),
+      players: _toInt(json['players']),
+      intensity: _toDouble(json['intensity']).clamp(0.0, 1.0),
+    );
+  }
+}
+
+class WeeklyHeatmapCell {
+  final int day; // 0 = Mon .. 6 = Sun
+  final int slot; // 0..11 (each slot = 2 hours)
+  final double intensity; // 0.0 .. 1.0
+  final int peakPlayers;
+  final double avgCpu;
+  final int samples;
+
+  const WeeklyHeatmapCell({
+    required this.day,
+    required this.slot,
+    required this.intensity,
+    required this.peakPlayers,
+    required this.avgCpu,
+    required this.samples,
+  });
+
+  factory WeeklyHeatmapCell.fromJson(Map<String, dynamic> json) {
+    return WeeklyHeatmapCell(
+      day: _toInt(json['day']),
+      slot: _toInt(json['slot']),
+      intensity: _toDouble(json['intensity']).clamp(0.0, 1.0),
+      peakPlayers: _toInt(json['peakPlayers']),
+      avgCpu: _toDouble(json['avgCpu']),
+      samples: _toInt(json['samples']),
+    );
+  }
+}
+
+class HeatmapData {
+  final List<HeatmapPoint> recent;
+  final int weeklyRows;
+  final int weeklyCols;
+  final List<WeeklyHeatmapCell> weekly;
+
+  const HeatmapData({
+    required this.recent,
+    this.weeklyRows = 7,
+    this.weeklyCols = 12,
+    required this.weekly,
+  });
+
+  factory HeatmapData.fromJson(Map<String, dynamic> json) {
+    final recentRaw = json['recent'] as List? ?? const [];
+    final weeklyRaw = json['weekly'] as List? ?? const [];
+    return HeatmapData(
+      recent: recentRaw
+          .whereType<Map>()
+          .map((e) => HeatmapPoint.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+      weeklyRows: _toInt(json['weeklyRows'], 7),
+      weeklyCols: _toInt(json['weeklyCols'], 12),
+      weekly: weeklyRaw
+          .whereType<Map>()
+          .map((e) => WeeklyHeatmapCell.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+    );
+  }
 }
 
 class OverviewData {
@@ -22,6 +113,7 @@ class OverviewData {
   final VpsMetricsInfo vps;
   final JvmMetricsInfo jvm;
   final IntegrationsInfo integrations;
+  final HeatmapData? heatmap;
 
   const OverviewData({
     required this.timestampMs,
@@ -29,15 +121,18 @@ class OverviewData {
     required this.vps,
     required this.jvm,
     required this.integrations,
+    this.heatmap,
   });
 
   factory OverviewData.fromJson(Map<String, dynamic> json) {
+    final hmRaw = json['heatmap'];
     return OverviewData(
       timestampMs: _toInt(json['timestampMs']),
       server: ServerMetricsInfo.fromJson(_toMap(json['server'])),
       vps: VpsMetricsInfo.fromJson(_toMap(json['vps'])),
       jvm: JvmMetricsInfo.fromJson(_toMap(json['jvm'])),
       integrations: IntegrationsInfo.fromJson(_toMap(json['integrations'])),
+      heatmap: hmRaw is Map ? HeatmapData.fromJson(Map<String, dynamic>.from(hmRaw)) : null,
     );
   }
 }

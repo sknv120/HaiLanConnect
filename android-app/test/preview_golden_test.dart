@@ -3,10 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:lianjie_app/pages/home_shell.dart';
-import 'package:lianjie_app/services/bridge_controller.dart';
-import 'package:lianjie_app/theme/flclash_theme.dart';
-import 'package:lianjie_app/widgets/liquid_glass.dart';
+import 'package:hailan_connect/pages/home_shell.dart';
+import 'package:hailan_connect/services/bridge_controller.dart';
+import 'package:hailan_connect/theme/flclash_theme.dart';
+import 'package:hailan_connect/widgets/liquid_glass.dart';
 
 File? _findMaterialIconsFont() {
   final candidates = <String>[];
@@ -160,19 +160,19 @@ void main() {
       await controller.enterDemoMode(startTimers: false);
       addTearDown(controller.dispose);
 
-      // 1. Dashboard (Light Mode, scrolled slightly so cards glide under floating glass header & dock)
+      // 1. Dashboard (Light Mode, scrolled so VPS CPU & full 7-day Heatmap frame cleanly between glass header & dock)
       await tester.pumpWidget(
         _buildPreviewFrame(controller: controller, brightness: Brightness.light, tab: 0),
       );
       await _settleFrames(tester);
-      await tester.drag(find.byType(ListView).first, const Offset(0, -140));
+      await tester.drag(find.byType(ListView).first, const Offset(0, -240));
       await _settleFrames(tester);
       await expectLater(
         find.byType(MaterialApp),
         matchesGoldenFile('previews/01_dashboard_light.png'),
       );
 
-      // 2. Dashboard (Dark Mode)
+      // 2. Dashboard (Dark Mode top hero Bento overview)
       await tester.pumpWidget(
         _buildPreviewFrame(controller: controller, brightness: Brightness.dark, tab: 0),
       );
@@ -180,6 +180,16 @@ void main() {
       await expectLater(
         find.byType(MaterialApp),
         matchesGoldenFile('previews/02_dashboard_dark.png'),
+      );
+
+      // 2b. Dashboard Heatmap Dark Mode (scrolled to Heatmap + Memory, toggled to 实时负载)
+      await tester.drag(find.byType(ListView).first, const Offset(0, -260));
+      await _settleFrames(tester);
+      await tester.tap(find.text('实时负载').first);
+      await _settleFrames(tester, steps: 9);
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('previews/07_heatmap_dark.png'),
       );
 
       // 3. Players & LuckPerms (Light Mode)

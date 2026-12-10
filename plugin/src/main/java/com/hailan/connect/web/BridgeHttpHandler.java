@@ -1,16 +1,16 @@
-package com.lianjie.bridge.web;
+package com.hailan.connect.web;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.lianjie.bridge.config.BridgeConfig;
-import com.lianjie.bridge.service.ConsoleService;
-import com.lianjie.bridge.service.EconomyService;
-import com.lianjie.bridge.service.LuckPermsService;
-import com.lianjie.bridge.service.PlayerService;
-import com.lianjie.bridge.service.SystemMetricsService;
+import com.hailan.connect.config.BridgeConfig;
+import com.hailan.connect.service.ConsoleService;
+import com.hailan.connect.service.EconomyService;
+import com.hailan.connect.service.LuckPermsService;
+import com.hailan.connect.service.PlayerService;
+import com.hailan.connect.service.SystemMetricsService;
 import org.bukkit.OfflinePlayer;
 
 import java.util.LinkedHashMap;
@@ -55,7 +55,7 @@ public final class BridgeHttpHandler {
             // Public health check endpoint
             if ("GET".equals(method) && "/api/ping".equals(path)) {
                 Map<String, Object> ping = new LinkedHashMap<>();
-                ping.put("name", "LianJieBridge");
+                ping.put("name", "HaiLanConnect");
                 ping.put("version", pluginVersion);
                 ping.put("displayName", config.getDisplayName());
                 ping.put("timestampMs", System.currentTimeMillis());

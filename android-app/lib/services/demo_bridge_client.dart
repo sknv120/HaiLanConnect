@@ -267,7 +267,7 @@ class DemoBridgeApiClient extends BridgeApiClient {
         permissions: [
           LpPermissionNode(key: '*', value: true, temporary: false, expiryEpochSec: 0),
           LpPermissionNode(key: 'luckperms.*', value: true, temporary: false, expiryEpochSec: 0),
-          LpPermissionNode(key: 'lianjie.admin', value: true, temporary: false, expiryEpochSec: 0),
+          LpPermissionNode(key: 'hailanconnect.admin', value: true, temporary: false, expiryEpochSec: 0),
           LpPermissionNode(key: 'worldedit.*', value: true, temporary: false, expiryEpochSec: 0),
         ],
       ),
@@ -435,7 +435,7 @@ class DemoBridgeApiClient extends BridgeApiClient {
       _makeLog(
         timestampMs: nowMs - 480000,
         level: 'INFO',
-        logger: 'LianJieBridge',
+        logger: 'HaiLanConnect',
         message: 'Bridge HTTP & WebSocket server listening on 0.0.0.0:25580 (Vault + LuckPerms linked)',
       ),
       _makeLog(
@@ -483,7 +483,7 @@ class DemoBridgeApiClient extends BridgeApiClient {
       _makeLog(
         timestampMs: nowMs - 14000,
         level: 'INFO',
-        logger: 'LianJieBridge',
+        logger: 'HaiLanConnect',
         message: 'Android client connected via WSS (demo.hailan.mc · 21ms)',
       ),
     ];
@@ -592,6 +592,68 @@ class DemoBridgeApiClient extends BridgeApiClient {
         currencyPlural: '金币',
         luckPermsAvailable: true,
       ),
+      heatmap: _buildDemoHeatmap(nowMs),
+    );
+  }
+
+  HeatmapData _buildDemoHeatmap(int nowMs) {
+    // 60 live rolling load samples (5x12 matrix)
+    final recent = <HeatmapPoint>[];
+    for (int i = 59; i >= 0; i--) {
+      final step = _tick - i;
+      final s = step * 0.42;
+      final cpu = (33.4 + 13.5 * math.sin(s) + 6.5 * math.cos(s * 1.7)).clamp(10.0, 88.0);
+      final ram = (44.0 + 4.5 * math.sin(s * 0.55)).clamp(32.0, 74.0);
+      final tps = (19.98 - 0.16 * math.max(0.0, math.sin(s * 0.9))).clamp(19.2, 20.0);
+      final intensity = ((cpu / 100.0) * 0.65 + (ram / 100.0) * 0.25 + 0.10).clamp(0.05, 0.98);
+      recent.add(
+        HeatmapPoint(
+          timestampMs: nowMs - i * 2000,
+          cpu: double.parse(cpu.toStringAsFixed(1)),
+          ram: double.parse(ram.toStringAsFixed(1)),
+          tps: double.parse(tps.toStringAsFixed(2)),
+          players: _onlinePlayers.length,
+          intensity: double.parse(intensity.toStringAsFixed(2)),
+        ),
+      );
+    }
+
+    // 7 days x 12 two-hour slots (84 cells) modeling authentic MC evening & weekend peaks
+    const timeCurve = [
+      0.16, 0.08, 0.05, 0.08, // 00h - 08h (quiet late night / morning)
+      0.22, 0.36, 0.44, 0.52, // 08h - 16h (daytime steady)
+      0.66, 0.88, 0.94, 0.58, // 16h - 24h (prime evening peak!)
+    ];
+    const dayWeight = [0.76, 0.72, 0.80, 0.78, 0.92, 1.08, 1.02]; // Fri/Sat/Sun busiest
+
+    final weekly = <WeeklyHeatmapCell>[];
+    for (int d = 0; d < 7; d++) {
+      for (int slot = 0; slot < 12; slot++) {
+        final wave = 0.09 * math.sin(d * 1.7 + slot * 0.95);
+        final raw = (timeCurve[slot] * dayWeight[d] + wave).clamp(0.0, 1.0);
+        // Leave a couple of quiet 04:00-06:00 slots genuinely idle (0) for visual breathing room
+        final idle = slot == 2 && (d == 1 || d == 3);
+        final intensity = idle ? 0.0 : double.parse(raw.toStringAsFixed(2));
+        final peakPlayers = idle ? 0 : (raw * 24).round().clamp(1, 28);
+        final avgCpu = idle ? 0.0 : double.parse((12.0 + raw * 46.0).toStringAsFixed(1));
+        weekly.add(
+          WeeklyHeatmapCell(
+            day: d,
+            slot: slot,
+            intensity: intensity,
+            peakPlayers: peakPlayers,
+            avgCpu: avgCpu,
+            samples: idle ? 0 : 120 + (d * 17 + slot * 9) % 80,
+          ),
+        );
+      }
+    }
+
+    return HeatmapData(
+      recent: recent,
+      weeklyRows: 7,
+      weeklyCols: 12,
+      weekly: weekly,
     );
   }
 
@@ -748,7 +810,7 @@ class DemoBridgeApiClient extends BridgeApiClient {
             uuid: p.uuid,
             name: p.name,
             reason: reason.isEmpty ? '违反服务器规则' : reason,
-            source: 'LianJie Demo',
+            source: 'HaiLanConnect Demo',
             createdAt: nowMs,
             expiresAt: durationMinutes > 0
                 ? nowMs + Duration(minutes: durationMinutes).inMilliseconds

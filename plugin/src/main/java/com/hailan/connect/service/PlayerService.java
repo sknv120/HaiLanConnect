@@ -1,4 +1,4 @@
-package com.lianjie.bridge.service;
+package com.hailan.connect.service;
 
 import io.papermc.paper.ban.BanListType;
 import net.kyori.adventure.text.Component;
@@ -222,7 +222,7 @@ public final class PlayerService {
                     Date expires = durationMinutes > 0
                             ? new Date(System.currentTimeMillis() + durationMinutes * 60_000L)
                             : null;
-                    target.ban(banReason, expires, "LianJieApp");
+                    target.ban(banReason, expires, "HaiLanConnect");
                     if (online != null && online.isOnline()) {
                         online.kick(Component.text("你已被封禁: " + banReason));
                     }

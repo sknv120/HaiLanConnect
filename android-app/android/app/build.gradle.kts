@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "com.lianjie.app"
+    namespace = "com.hailan.connect"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -19,7 +19,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.lianjie.app"
+        applicationId = "com.hailan.connect"
         minSdk = 24
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode.toInt()

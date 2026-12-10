@@ -33,7 +33,7 @@ class BridgeController extends ChangeNotifier {
   static const _kLiquidGlassKey = 'lj_liquid_glass_v1';
   static const _kLiquidGlassHighQualityKey = 'lj_liquid_glass_hq_v1';
 
-  static const int _maxSamples = 45;
+  static const int _maxSamples = 60;
   static const int _maxConsoleLogs = 600;
 
   // Appearance state (uses dedicated notifier so MaterialApp never rebuilds on logs/metrics)
@@ -565,6 +565,7 @@ class BridgeController extends ChangeNotifier {
         vpsRamPercent: next.vps.memoryUsagePercent,
         jvmHeapPercent: next.jvm.heapUsagePercent,
         tps: next.server.tps1m,
+        onlinePlayers: next.server.onlinePlayers,
       ),
     );
     if (metricHistory.length > _maxSamples) {

@@ -187,7 +187,7 @@ class _HomeShellState extends State<HomeShell>
           : scheme.surfaceContainerHighest;
 
       return Scaffold(
-        body: LianJieGlassHost(
+        body: HaiLanGlassHost(
           enabled: glassOn,
           highQuality: highQuality,
           fallbackBackground: pageBg,
@@ -251,10 +251,10 @@ class _HomeShellState extends State<HomeShell>
       );
     }
 
-    // Mobile: True scroll-under-glass layout backed by single-pass LianJieGlassHost (zero BackdropFilter).
+    // Mobile: True scroll-under-glass layout backed by single-pass HaiLanGlassHost (zero BackdropFilter).
     return Scaffold(
       resizeToAvoidBottomInset: false,
-      body: LianJieGlassHost(
+      body: HaiLanGlassHost(
         enabled: glassOn,
         highQuality: highQuality,
         fallbackBackground: pageBg,

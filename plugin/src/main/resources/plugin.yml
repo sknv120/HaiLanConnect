@@ -1,19 +1,23 @@
-name: LianJieBridge
+name: HaiLanConnect
 version: '${version}'
-main: com.lianjie.bridge.LianJieBridgePlugin
+main: com.hailan.connect.HaiLanConnectPlugin
 api-version: '1.21'
 authors:
-  - LianJieDev
-description: Paper 1.21 server management bridge for Economy (Vault), LuckPerms, Players, VPS Metrics, and Live Console.
+  - HaiLanConnect
+description: Paper 1.21 server management bridge for Economy (Vault), LuckPerms, Players, VPS Metrics, Heatmap, and Live Console.
 softdepend:
   - Vault
   - LuckPerms
 commands:
-  lianjie:
-    description: Manage LianJieBridge server connection and configuration
-    usage: /lianjie <status|reload|token|uri>
-    permission: lianjie.admin
+  hailan:
+    description: Manage HaiLanConnect server connection and configuration
+    aliases:
+      - hlc
+      - hailanconnect
+      - lianjie
+    usage: /hailan <status|reload|token|uri>
+    permission: hailanconnect.admin
 permissions:
-  lianjie.admin:
-    description: Full administrative access to LianJieBridge commands
+  hailanconnect.admin:
+    description: Full administrative access to HaiLanConnect commands
     default: op

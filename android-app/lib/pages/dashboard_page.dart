@@ -8,6 +8,7 @@ import '../widgets/fl_card.dart';
 import '../widgets/fl_controls.dart';
 import '../widgets/fl_navigation_dock.dart';
 import '../widgets/metric_line_chart.dart';
+import '../widgets/server_heatmap_card.dart';
 
 class DashboardPage extends StatelessWidget {
   final BridgeController controller;
@@ -51,7 +52,7 @@ class DashboardPage extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '将 LianJieBridge 插件放入 Paper 1.21.x 服务端的 plugins 目录启动后，在控制台输入 /lianjie uri 获取一键导入链接，然后在“配置”页添加节点即可实时监控与管理。',
+                    '将 HaiLanConnect 插件放入 Paper 1.21.x 服务端的 plugins 目录启动后，在控制台输入 /hailan uri 获取一键导入链接，然后在“配置”页添加节点即可实时监控与管理。',
                     style: FlText.subheadline(context, color: scheme.onSurfaceVariant)
                         .copyWith(height: 1.55),
                   ),
@@ -168,7 +169,15 @@ class DashboardPage extends StatelessWidget {
 
             const SizedBox(height: 14),
 
-            // 3. VPS Physical RAM + JVM Heap Telemetry Card
+            // 3. Server Activity & Load Heatmap Card (7-day activity + 60-tick live matrix)
+            ServerHeatmapCard(
+              overview: overview,
+              metricHistory: controller.metricHistory,
+            ),
+
+            const SizedBox(height: 14),
+
+            // 4. VPS Physical RAM + JVM Heap Telemetry Card
             FlDashboardCard(
               title: '内存监控',
               icon: Icons.storage_rounded,

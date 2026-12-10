@@ -7,13 +7,13 @@ const double _kPictureOverflow = 48.0;
 /// Single-pass offscreen backdrop atlas host that powers all descendant [LiquidGlassPane]s
 /// without `BackdropFilter`, eliminating Vulkan render-pass splits, texture reallocation churn,
 /// and viewport-clipped blur artifacts.
-class LianJieGlassHost extends StatelessWidget {
+class HaiLanGlassHost extends StatelessWidget {
   final bool enabled;
   final bool highQuality;
   final Color fallbackBackground;
   final Widget child;
 
-  const LianJieGlassHost({
+  const HaiLanGlassHost({
     super.key,
     required this.enabled,
     required this.highQuality,
@@ -495,7 +495,7 @@ class _GlassPaneLayer extends Layer {
       }
       return;
     }
-    // Outside LianJieGlassHost (e.g. dialogs/sheets): draw clean frost fill fallback
+    // Outside HaiLanGlassHost (e.g. dialogs/sheets): draw clean frost fill fallback
     _dropCaptured();
     final key = (rect, corners, style.tint);
     if (_fallback == null || _fallbackKey != key) {

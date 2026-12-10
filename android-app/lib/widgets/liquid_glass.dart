@@ -9,7 +9,7 @@ import 'elastic_motion.dart';
 
 part 'liquid_glass_host.dart';
 
-const _kGlassShaderAsset = 'shaders/lianjie_glass.frag';
+const _kGlassShaderAsset = 'shaders/hailan_glass.frag';
 
 /// Controls whether Liquid Glass optical rendering is active across the app.
 class LiquidGlassScope extends InheritedWidget {
@@ -249,7 +249,7 @@ abstract final class _GlassShaderLoader {
   static void release(VoidCallback onReady) => _listeners.remove(onReady);
 }
 
-/// Zero-BackdropFilter Liquid Glass pane rendered from [LianJieGlassHost]'s cached
+/// Zero-BackdropFilter Liquid Glass pane rendered from [HaiLanGlassHost]'s cached
 /// offscreen backdrop atlas.
 ///
 /// Benefits over BackdropFilter + ImageFilter.compose:

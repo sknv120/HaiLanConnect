@@ -1,4 +1,4 @@
-package com.lianjie.bridge.web;
+package com.hailan.connect.web;
 
 public final class ApiResponse {
 

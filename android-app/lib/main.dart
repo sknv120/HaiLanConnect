@@ -21,13 +21,13 @@ Future<void> main() async {
   final controller = BridgeController();
   await controller.initialize();
 
-  runApp(LianJieApp(controller: controller));
+  runApp(HaiLanConnectApp(controller: controller));
 }
 
-class LianJieApp extends StatelessWidget {
+class HaiLanConnectApp extends StatelessWidget {
   final BridgeController controller;
 
-  const LianJieApp({super.key, required this.controller});
+  const HaiLanConnectApp({super.key, required this.controller});
 
   @override
   Widget build(BuildContext context) {
@@ -45,7 +45,7 @@ class LianJieApp extends StatelessWidget {
               enabled: controller.liquidGlassEnabled,
               highQuality: controller.liquidGlassHighQuality,
               child: MaterialApp(
-                title: 'LianJie',
+                title: 'HaiLanConnect',
                 debugShowCheckedModeBanner: false,
                 themeMode: controller.themeMode,
                 themeAnimationDuration: const Duration(milliseconds: 240),

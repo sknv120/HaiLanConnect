@@ -1,1 +1,1 @@
--keep class com.lianjie.app.** { *; }
+-keep class com.hailan.connect.** { *; }

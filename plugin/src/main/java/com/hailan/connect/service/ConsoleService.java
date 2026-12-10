@@ -1,4 +1,4 @@
-package com.lianjie.bridge.service;
+package com.hailan.connect.service;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.core.LogEvent;
@@ -21,7 +21,7 @@ import java.util.regex.Pattern;
 
 public final class ConsoleService {
 
-    private static final String APPENDER_NAME = "LianJieConsoleBridgeAppender";
+    private static final String APPENDER_NAME = "HaiLanConnectConsoleAppender";
     private static final Pattern ANSI_PATTERN = Pattern.compile("\u001B\\[[;\\d]*[ -/]*[@-~]");
     private static final Pattern MC_COLOR_PATTERN = Pattern.compile("§[0-9a-fk-orxA-FK-ORX]");
 

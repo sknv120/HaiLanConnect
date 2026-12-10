@@ -3,8 +3,8 @@ plugins {
     id("com.gradleup.shadow") version "8.3.6"
 }
 
-group = "com.lianjie"
-version = "1.0.0"
+group = "com.hailan"
+version = "1.2.0"
 
 java {
     toolchain {
@@ -48,11 +48,11 @@ tasks {
     }
 
     shadowJar {
-        archiveBaseName.set("LianJieBridge")
+        archiveBaseName.set("HaiLanConnect")
         archiveClassifier.set("")
         archiveVersion.set(project.version.toString())
 
-        relocate("io.netty", "com.lianjie.bridge.libs.netty")
+        relocate("io.netty", "com.hailan.connect.libs.netty")
 
         exclude("META-INF/*.SF")
         exclude("META-INF/*.DSA")

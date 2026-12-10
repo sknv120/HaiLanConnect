@@ -1,4 +1,4 @@
-package com.lianjie.bridge.config;
+package com.hailan.connect.config;
 
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -59,7 +59,7 @@ public final class BridgeConfig {
             token = generateSecureToken(32);
             cfg.set("security.token", token);
             plugin.saveConfig();
-            plugin.getLogger().warning("已自动生成新的安全 Token，请使用 /lianjie token 查看或在 config.yml 中修改。");
+            plugin.getLogger().warning("已自动生成新的安全 Token，请使用 /hailan token 查看或在 config.yml 中修改。");
         }
 
         String bindHost = cfg.getString("server.bind-host", "0.0.0.0");

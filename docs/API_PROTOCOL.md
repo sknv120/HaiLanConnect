@@ -1,4 +1,4 @@
-# LianJieBridge API 与 WebSocket 通信协议文档
+# HaiLanConnect API 与 WebSocket 通信协议文档
 
 ## 1. 鉴权与基础规范
 
@@ -20,16 +20,16 @@
 
 ## 2. HTTP REST 接口清单
 
-### 2.1 状态与 VPS 监控
+### 2.1 状态、VPS 监控与热力图
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| `GET` | `/api/ping` | 无需鉴权的存活探测，返回插件版本与服务器名称 |
-| `GET` | `/api/v1/overview` | 完整概览：Paper 指标（TPS 1m/5m/15m、MSPT、在线人数、世界/区块/实体、开服运行时长）、VPS 宿主机指标（系统 CPU%、MC 进程 CPU%、核心数、Load Avg、物理内存、Swap、VPS 宿主机运行时长）、JVM 堆内存与线程数、Vault & LuckPerms 联动状态 |
+| `GET` | `/api/ping` | 无需鉴权的存活探测，返回插件名称（`HaiLanConnect`）、版本与服务器名称 |
+| `GET` | `/api/v1/overview` | 完整概览：Paper 指标（TPS 1m/5m/15m、MSPT、在线人数、世界/区块/实体、开服运行时长）、VPS 宿主机指标（系统 CPU%、MC 进程 CPU%、核心数、Load Avg、物理内存、Swap、VPS 宿主机运行时长）、JVM 堆内存与线程数、Vault & LuckPerms 联动状态，以及 `heatmap`（`recent` 近 60 次实时负载矩阵 + `weekly` 7×12 两小时粒度周活跃热力图） |
 
 ### 2.2 玩家管理
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| `GET` | `/api/v1/players` | 获取全部在线玩家详细信息（血量/饱食/延迟/坐标/游戏模式/IP/OP/Vault余额/LuckPerms主组与前后缀）以及当前 Profile 封禁列表 |
+| `GET` | `/api/v1/players` | 获取全部在线玩家详细信息（血量/饱食/延迟/坐标/游戏模式/IP/OP/Vault余额/LuckPerms主组与前后缀）以及当前封禁列表 |
 | `GET` | `/api/v1/players/lookup?query=<nameOrUuid>` | 查询指定在线或离线玩家详情（含余额、OP、封禁态与 LuckPerms 详情） |
 | `POST` | `/api/v1/players/action` | 执行玩家管理动作 |
 
@@ -77,7 +77,7 @@
 服务端推送信封：`{"type": "<event>", "data": ...}`
 
 - `hello`：握手成功后立即下发 `{ pluginVersion, overview, history }`
-- `metrics`：按 `push-interval-seconds`（默认 2 秒）周期推送最新 `overview`
+- `metrics`：按 `push-interval-seconds`（默认 2 秒）周期推送最新 `overview`（含 `heatmap`）
 - `console_log`：Log4j2 实时捕获的单条日志 `{ id, timestampMs, level, logger, thread, message }`
 - `players_changed`：玩家加入/退出时实时通知 `{ event: "join"|"quit", player, onlineCount, timestampMs }`
 - `pong`：心跳响应

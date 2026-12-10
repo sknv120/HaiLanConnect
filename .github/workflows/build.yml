@@ -1,4 +1,4 @@
-name: Build LianJie (Paper Plugin & Android APK)
+name: Build HaiLanConnect (Paper Plugin & Android APK)
 
 on:
   push:
@@ -45,8 +45,8 @@ jobs:
       - name: Upload Plugin JAR Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: LianJieBridge-Paper-1.21-JAR
-          path: plugin/build/libs/LianJieBridge-*.jar
+          name: HaiLanConnect-Paper-1.21-JAR
+          path: plugin/build/libs/HaiLanConnect-*.jar
           if-no-files-found: error
 
   build-android:
@@ -78,7 +78,7 @@ jobs:
       - name: Sync Official Flutter Gradle Scaffolding (Matches Active Flutter SDK)
         run: |
           rm -rf /tmp/fl-scaffold
-          flutter create --platforms=android --org com.lianjie --project-name lianjie_app --no-pub /tmp/fl-scaffold
+          flutter create --platforms=android --org com.hailan --project-name hailan_connect --no-pub /tmp/fl-scaffold
           rm -rf "${GITHUB_WORKSPACE}/android-app/android/gradle"
           cp -r /tmp/fl-scaffold/android/gradle "${GITHUB_WORKSPACE}/android-app/android/gradle"
           cp /tmp/fl-scaffold/android/gradlew "${GITHUB_WORKSPACE}/android-app/android/gradlew"
@@ -90,7 +90,7 @@ jobs:
           cp /tmp/fl-scaffold/android/settings.gradle* "${GITHUB_WORKSPACE}/android-app/android/"
           cp /tmp/fl-scaffold/android/build.gradle* "${GITHUB_WORKSPACE}/android-app/android/"
           cp /tmp/fl-scaffold/android/app/build.gradle* "${GITHUB_WORKSPACE}/android-app/android/app/"
-          sed -i 's/com\.lianjie\.lianjie_app/com.lianjie.app/g' "${GITHUB_WORKSPACE}"/android-app/android/app/build.gradle*
+          sed -i 's/com\.hailan\.hailan_connect/com.hailan.connect/g' "${GITHUB_WORKSPACE}"/android-app/android/app/build.gradle*
           chmod +x "${GITHUB_WORKSPACE}/android-app/android/gradlew"
 
       - name: Install Flutter Dependencies
@@ -133,7 +133,7 @@ jobs:
       - name: Upload Connected Preview Screenshots
         uses: actions/upload-artifact@v4
         with:
-          name: LianJie-Connected-Previews
+          name: HaiLanConnect-Connected-Previews
           path: android-app/test/previews/*.png
           if-no-files-found: error
 
@@ -144,13 +144,13 @@ jobs:
       - name: Rename Release APK
         working-directory: android-app
         run: |
-          cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/LianJie-Android-release.apk
+          cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/HaiLanConnect-Android-release.apk
 
       - name: Upload Android APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: LianJie-Android-APK
-          path: android-app/build/app/outputs/flutter-apk/LianJie-Android-release.apk
+          name: HaiLanConnect-Android-APK
+          path: android-app/build/app/outputs/flutter-apk/HaiLanConnect-Android-release.apk
           if-no-files-found: error
 
   publish-release:
@@ -163,13 +163,13 @@ jobs:
       - name: Download Plugin Artifact
         uses: actions/download-artifact@v4
         with:
-          name: LianJieBridge-Paper-1.21-JAR
+          name: HaiLanConnect-Paper-1.21-JAR
           path: release-assets
 
       - name: Download Android Artifact
         uses: actions/download-artifact@v4
         with:
-          name: LianJie-Android-APK
+          name: HaiLanConnect-Android-APK
           path: release-assets
 
       - name: Create Release
