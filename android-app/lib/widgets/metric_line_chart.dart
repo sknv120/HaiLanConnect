@@ -1,4 +1,6 @@
 import 'dart:math' as math;
+import 'dart:ui' show lerpDouble;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 class ChartSeries {
@@ -15,191 +17,290 @@ class ChartSeries {
   });
 }
 
-/// FlClash-inspired smooth Bezier real-time curve chart with translucent vertical gradient fill.
-class MetricLineChart extends StatelessWidget {
+/// FlClash v0.9.5 tranquil sparkline chart:
+/// - 1D Gaussian smoothing (`sigma = 1.5`) before clamped non-overshooting Catmull-Rom curves
+/// - Smooth `340ms Curves.easeOutCubic` temporal interpolation as live samples arrive
+/// - Zero grid lines or axis noise; optional full-bleed background mode
+class MetricLineChart extends StatefulWidget {
   final List<ChartSeries> series;
   final double minY;
   final double maxY;
   final double height;
-  final String unitSuffix;
+  final double strokeWidth;
+  final double fillAlpha;
+  final bool bleed;
 
   const MetricLineChart({
     super.key,
     required this.series,
     this.minY = 0,
     this.maxY = 100,
-    this.height = 112,
-    this.unitSuffix = '%',
+    this.height = 84,
+    this.strokeWidth = 2.0,
+    this.fillAlpha = 0.16,
+    this.bleed = true,
   });
 
   @override
+  State<MetricLineChart> createState() => _MetricLineChartState();
+}
+
+class _MetricLineChartState extends State<MetricLineChart>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _anim;
+  List<List<double>> _lastRaw = const [];
+  List<List<double>> _from = const [];
+  List<List<double>> _to = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _anim = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 340),
+      value: 1.0,
+    );
+    _lastRaw = widget.series.map((s) => List<double>.of(s.values)).toList();
+    _to = _lastRaw.map(_gaussianSmooth).toList();
+    _from = _to;
+  }
+
+  @override
+  void didUpdateWidget(MetricLineChart oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    bool changed = widget.series.length != _lastRaw.length;
+    if (!changed) {
+      for (int i = 0; i < widget.series.length; i++) {
+        if (!listEquals(widget.series[i].values, _lastRaw[i])) {
+          changed = true;
+          break;
+        }
+      }
+    }
+    if (changed) {
+      _lastRaw = widget.series.map((s) => List<double>.of(s.values)).toList();
+      final next = _lastRaw.map(_gaussianSmooth).toList();
+      _from = _interpolated(Curves.easeOutCubic.transform(_anim.value));
+      _to = next;
+      _anim.forward(from: 0.0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _anim.dispose();
+    super.dispose();
+  }
+
+  List<List<double>> _interpolated(double t) {
+    final result = <List<double>>[];
+    for (int s = 0; s < _to.length; s++) {
+      final dst = _to[s];
+      final src = s < _from.length ? _from[s] : dst;
+      if (dst.isEmpty) {
+        result.add(const []);
+        continue;
+      }
+      if (src.isEmpty || t >= 0.999) {
+        result.add(dst);
+        continue;
+      }
+      final n = dst.length;
+      final out = List<double>.filled(n, 0);
+      for (int i = 0; i < n; i++) {
+        final srcIdx = src.length == 1
+            ? 0.0
+            : (i / math.max(n - 1, 1)) * (src.length - 1);
+        final lo = srcIdx.floor().clamp(0, src.length - 1);
+        final hi = srcIdx.ceil().clamp(0, src.length - 1);
+        final frac = srcIdx - lo;
+        final srcVal = lerpDouble(src[lo], src[hi], frac)!;
+        out[i] = lerpDouble(srcVal, dst[i], t)!;
+      }
+      result.add(out);
+    }
+    return result;
+  }
+
+  /// 1D Gaussian smoothing kernel (sigma = 1.5, radius 4), matching `prism_ui/lib/line_chart.dart`.
+  static List<double> _gaussianSmooth(List<double> raw) {
+    final n = raw.length;
+    if (n <= 2) return List<double>.from(raw);
+    const radius = 4;
+    const sigma = 1.5;
+    final weights = List<double>.generate(
+      radius + 1,
+      (d) => math.exp(-(d * d) / (2 * sigma * sigma)),
+    );
+    final out = List<double>.filled(n, 0);
+    for (int i = 0; i < n; i++) {
+      double sum = 0;
+      double wSum = 0;
+      for (int d = -radius; d <= radius; d++) {
+        final j = (i + d).clamp(0, n - 1);
+        final w = weights[d.abs()];
+        sum += raw[j] * w;
+        wSum += w;
+      }
+      out[i] = sum / wSum;
+    }
+    return out;
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          height: height,
-          width: double.infinity,
-          child: CustomPaint(
-            painter: _SmoothAreaChartPainter(
-              series: series,
-              minY: minY,
-              maxY: maxY,
-              gridColor: scheme.outlineVariant.withValues(alpha: 0.35),
-              labelColor: scheme.onSurfaceVariant.withValues(alpha: 0.7),
-              unitSuffix: unitSuffix,
-            ),
-          ),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 14,
-          runSpacing: 4,
-          children: series.map((s) {
-            final latest = s.values.isNotEmpty ? s.values.last : 0.0;
-            return Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 9,
-                  height: 9,
-                  decoration: BoxDecoration(
-                    color: s.color,
-                    borderRadius: BorderRadius.circular(3),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  '${s.label} ${latest.toStringAsFixed(1)}$unitSuffix',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
+    return RepaintBoundary(
+      child: SizedBox(
+        height: widget.height,
+        width: double.infinity,
+        child: AnimatedBuilder(
+          animation: _anim,
+          builder: (context, _) {
+            final t = Curves.easeOutCubic.transform(_anim.value);
+            final current = _interpolated(t);
+            return CustomPaint(
+              painter: _FlSparklinePainter(
+                smoothed: current,
+                colors: widget.series.map((s) => s.color).toList(),
+                fills: widget.series.map((s) => s.fillArea).toList(),
+                minY: widget.minY,
+                maxY: widget.maxY,
+                strokeWidth: widget.strokeWidth,
+                fillAlpha: widget.fillAlpha,
+                bleed: widget.bleed ? 3.0 : 0.0,
+              ),
             );
-          }).toList(),
+          },
         ),
-      ],
+      ),
     );
   }
 }
 
-class _SmoothAreaChartPainter extends CustomPainter {
-  final List<ChartSeries> series;
+class _FlSparklinePainter extends CustomPainter {
+  final List<List<double>> smoothed;
+  final List<Color> colors;
+  final List<bool> fills;
   final double minY;
   final double maxY;
-  final Color gridColor;
-  final Color labelColor;
-  final String unitSuffix;
+  final double strokeWidth;
+  final double fillAlpha;
+  final double bleed;
 
-  _SmoothAreaChartPainter({
-    required this.series,
+  const _FlSparklinePainter({
+    required this.smoothed,
+    required this.colors,
+    required this.fills,
     required this.minY,
     required this.maxY,
-    required this.gridColor,
-    required this.labelColor,
-    required this.unitSuffix,
+    required this.strokeWidth,
+    required this.fillAlpha,
+    required this.bleed,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    const double topPad = 8;
-    const double bottomPad = 6;
-    const double rightLabelWidth = 36;
-    final double chartWidth = math.max(10, size.width - rightLabelWidth);
-    final double chartHeight = math.max(10, size.height - topPad - bottomPad);
-
-    final gridPaint = Paint()
-      ..color = gridColor
-      ..strokeWidth = 0.8;
-
-    // Draw 3 horizontal guide lines (max, mid, min)
-    for (int i = 0; i <= 2; i++) {
-      final t = i / 2.0;
-      final y = topPad + chartHeight * t;
-      canvas.drawLine(Offset(0, y), Offset(chartWidth, y), gridPaint);
-
-      final labelVal = maxY - (maxY - minY) * t;
-      final tp = TextPainter(
-        text: TextSpan(
-          text: '${labelVal.toStringAsFixed(0)}$unitSuffix',
-          style: TextStyle(fontSize: 10, color: labelColor),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout(maxWidth: rightLabelWidth);
-      tp.paint(canvas, Offset(chartWidth + 6, y - tp.height / 2));
-    }
-
+    if (size.isEmpty || smoothed.isEmpty) return;
+    final topPad = strokeWidth + 4.0;
+    final bottomY = size.height + bleed;
+    final yMax = bleed > 0 ? bottomY : size.height - 4.0;
+    final usableH = math.max(8.0, yMax - topPad);
+    final leftX = -bleed;
+    final rightX = size.width + bleed;
+    final spanX = rightX - leftX;
     final range = math.max(0.001, maxY - minY);
 
-    for (final s in series) {
-      if (s.values.isEmpty) continue;
-      final points = <Offset>[];
-      final count = s.values.length;
+    for (int s = smoothed.length - 1; s >= 0; s--) {
+      final vals = smoothed[s];
+      if (vals.isEmpty) continue;
+      final color = colors[s];
+      final fillArea = fills[s];
 
-      if (count == 1) {
-        final norm = ((s.values.first - minY) / range).clamp(0.0, 1.0);
-        final y = topPad + chartHeight * (1.0 - norm);
-        points.add(Offset(0, y));
-        points.add(Offset(chartWidth, y));
+      final pts = <Offset>[];
+      if (vals.length == 1) {
+        final norm = ((vals.first - minY) / range).clamp(0.0, 1.0);
+        final y = topPad + usableH * (1.0 - norm);
+        pts.add(Offset(leftX, y));
+        pts.add(Offset(rightX, y));
       } else {
-        final stepX = chartWidth / (count - 1);
-        for (int i = 0; i < count; i++) {
-          final norm = ((s.values[i] - minY) / range).clamp(0.0, 1.0);
-          final x = i * stepX;
-          final y = topPad + chartHeight * (1.0 - norm);
-          points.add(Offset(x, y));
+        final step = spanX / (vals.length - 1);
+        for (int i = 0; i < vals.length; i++) {
+          final norm = ((vals[i] - minY) / range).clamp(0.0, 1.0);
+          pts.add(Offset(leftX + i * step, topPad + usableH * (1.0 - norm)));
         }
       }
 
-      final linePath = Path()..moveTo(points.first.dx, points.first.dy);
-      for (int i = 0; i < points.length - 1; i++) {
-        final p0 = points[i];
-        final p1 = points[i + 1];
-        final midX = (p0.dx + p1.dx) / 2;
-        linePath.cubicTo(midX, p0.dy, midX, p1.dy, p1.dx, p1.dy);
+      // Clamped non-overshooting Catmull-Rom cubic slopes
+      final linePath = Path()..moveTo(pts.first.dx, pts.first.dy);
+      for (int i = 0; i < pts.length - 1; i++) {
+        final p0 = pts[math.max(0, i - 1)];
+        final p1 = pts[i];
+        final p2 = pts[i + 1];
+        final p3 = pts[math.min(pts.length - 1, i + 2)];
+
+        final dx = p2.dx - p1.dx;
+        final dy = p2.dy - p1.dy;
+        final m1 = ((p2.dy - p0.dy) * 0.5).clamp(-3 * dy.abs(), 3 * dy.abs());
+        final m2 = ((p3.dy - p1.dy) * 0.5).clamp(-3 * dy.abs(), 3 * dy.abs());
+
+        final c1 = Offset(
+          p1.dx + dx / 3,
+          (p1.dy + m1 / 3).clamp(topPad, yMax),
+        );
+        final c2 = Offset(
+          p2.dx - dx / 3,
+          (p2.dy - m2 / 3).clamp(topPad, yMax),
+        );
+        linePath.cubicTo(c1.dx, c1.dy, c2.dx, c2.dy, p2.dx, p2.dy);
       }
 
-      if (s.fillArea) {
+      if (fillArea) {
         final fillPath = Path.from(linePath)
-          ..lineTo(points.last.dx, topPad + chartHeight)
-          ..lineTo(points.first.dx, topPad + chartHeight)
+          ..lineTo(pts.last.dx, bottomY)
+          ..lineTo(pts.first.dx, bottomY)
           ..close();
 
         final gradient = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: [
-            s.color.withValues(alpha: 0.26),
-            s.color.withValues(alpha: 0.02),
+            color.withValues(alpha: fillAlpha),
+            color.withValues(alpha: 0.0),
           ],
         );
-
-        final fillPaint = Paint()
-          ..shader = gradient.createShader(
-            Rect.fromLTWH(0, topPad, chartWidth, chartHeight),
-          );
-        canvas.drawPath(fillPath, fillPaint);
+        canvas.drawPath(
+          fillPath,
+          Paint()..shader = gradient.createShader(Offset.zero & size),
+        );
       }
 
-      final strokePaint = Paint()
-        ..color = s.color
-        ..strokeWidth = 2.2
-        ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round;
-      canvas.drawPath(linePath, strokePaint);
-
-      // Glowing endpoint dot
-      final last = points.last;
-      canvas.drawCircle(last, 4.2, Paint()..color = s.color.withValues(alpha: 0.28));
-      canvas.drawCircle(last, 2.4, Paint()..color = s.color);
+      canvas.drawPath(
+        linePath,
+        Paint()
+          ..color = color
+          ..strokeWidth = strokeWidth
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round
+          ..isAntiAlias = true,
+      );
     }
   }
 
   @override
-  bool shouldRepaint(covariant _SmoothAreaChartPainter oldDelegate) => true;
+  bool shouldRepaint(_FlSparklinePainter old) {
+    if (old.minY != minY ||
+        old.maxY != maxY ||
+        old.strokeWidth != strokeWidth ||
+        old.fillAlpha != fillAlpha ||
+        old.bleed != bleed ||
+        old.smoothed.length != smoothed.length ||
+        !listEquals(old.colors, colors)) {
+      return true;
+    }
+    for (int i = 0; i < smoothed.length; i++) {
+      if (!listEquals(old.smoothed[i], smoothed[i])) return true;
+    }
+    return false;
+  }
 }

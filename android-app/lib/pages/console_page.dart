@@ -3,6 +3,11 @@ import 'package:flutter/material.dart';
 import '../models/console_log.dart';
 import '../services/bridge_controller.dart';
 import '../theme/flclash_theme.dart';
+import '../widgets/elastic_motion.dart';
+import '../widgets/fl_card.dart';
+import '../widgets/fl_controls.dart';
+import '../widgets/fl_navigation_dock.dart';
+import '../widgets/liquid_glass.dart';
 
 class ConsolePage extends StatefulWidget {
   final BridgeController controller;
@@ -43,7 +48,11 @@ class _ConsolePageState extends State<ConsolePage> {
       _lastLogCount = currentCount;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (_scrollCtrl.hasClients) {
-          _scrollCtrl.jumpTo(_scrollCtrl.position.maxScrollExtent);
+          _scrollCtrl.animateTo(
+            _scrollCtrl.position.maxScrollExtent,
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOutCubic,
+          );
         }
       });
     }
@@ -60,10 +69,7 @@ class _ConsolePageState extends State<ConsolePage> {
       }
       if (mounted && msg.isNotEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(msg),
-            duration: const Duration(seconds: 2),
-          ),
+          SnackBar(content: Text(msg), duration: const Duration(seconds: 2)),
         );
       }
     } catch (e) {
@@ -91,13 +97,18 @@ class _ConsolePageState extends State<ConsolePage> {
       case 'TRACE':
         return const Color(0xFF94A3B8);
       default:
-        return const Color(0xFF34D399);
+        return const Color(0xFF4ADE80);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final topPad = FlFloatingHeader.topClearance(context);
+    final bottomPad = FlDockInsetScope.of(context);
+    final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
+    final effectiveBottom = keyboardInset > 0 ? keyboardInset + 8.0 : bottomPad + 4.0;
+
     final allLogs = widget.controller.consoleLogs;
     final filtered = _levelFilter == 'ALL'
         ? allLogs
@@ -106,162 +117,235 @@ class _ConsolePageState extends State<ConsolePage> {
     _scrollToBottomIfNeeded(filtered.length);
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
+      padding: EdgeInsets.fromLTRB(16, topPad + 4, 16, effectiveBottom),
       child: Column(
         children: [
-          // Filter + Action bar
+          // Connected morphing filter bar + circular elastic tools
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(),
             child: Row(
               children: [
-                ...['ALL', 'INFO', 'WARN', 'ERROR'].map((lv) {
-                  final selected = _levelFilter == lv;
-                  return Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: FilterChip(
-                      label: Text(lv == 'ALL' ? '全部' : lv),
-                      selected: selected,
-                      onSelected: (_) => setState(() => _levelFilter = lv),
-                    ),
-                  );
-                }),
-                FilterChip(
-                  avatar: Icon(
-                    _autoScroll ? Icons.vertical_align_bottom : Icons.pause,
-                    size: 16,
-                  ),
-                  label: const Text('自动滚屏'),
-                  selected: _autoScroll,
-                  onSelected: (v) => setState(() => _autoScroll = v),
+                FlConnectedButtonBar<String>(
+                  items: const [
+                    ('ALL', '全部'),
+                    ('INFO', 'INFO'),
+                    ('WARN', 'WARN'),
+                    ('ERROR', 'ERROR'),
+                  ],
+                  selected: _levelFilter,
+                  onChanged: (lv) => setState(() => _levelFilter = lv),
                 ),
                 const SizedBox(width: 8),
-                IconButton.filledTonal(
-                  tooltip: '重新拉取历史日志',
-                  onPressed: () => widget.controller.reloadConsoleHistory(),
-                  icon: const Icon(Icons.history_rounded, size: 19),
+                _MiniCircleToggle(
+                  icon: _autoScroll
+                      ? Icons.vertical_align_bottom_rounded
+                      : Icons.pause_rounded,
+                  tooltip: _autoScroll ? '自动滚屏：开' : '自动滚屏：关',
+                  active: _autoScroll,
+                  onTap: () => setState(() => _autoScroll = !_autoScroll),
                 ),
                 const SizedBox(width: 6),
-                IconButton.filledTonal(
+                _MiniCircleToggle(
+                  icon: Icons.history_rounded,
+                  tooltip: '拉取历史日志',
+                  active: false,
+                  onTap: () => widget.controller.reloadConsoleHistory(),
+                ),
+                const SizedBox(width: 6),
+                _MiniCircleToggle(
+                  icon: Icons.cleaning_services_outlined,
                   tooltip: '清空当前视图',
-                  onPressed: widget.controller.clearConsoleLocal,
-                  icon: const Icon(Icons.cleaning_services_outlined, size: 18),
+                  active: false,
+                  onTap: widget.controller.clearConsoleLocal,
                 ),
               ],
             ),
           ),
 
-          const SizedBox(height: 8),
+          const SizedBox(height: 12),
 
-          // Terminal Output Box (FlClash rounded dark terminal container)
+          // Elevated borderless 28dp superellipse obsidian terminal with top/bottom mist fade
           Expanded(
-            child: Container(
-              width: double.infinity,
-              decoration: BoxDecoration(
-                color: const Color(0xFF0C0F14),
-                borderRadius: BorderRadius.circular(FlClashTheme.cardRadius),
-                border: Border.all(
-                  color: scheme.outlineVariant.withValues(alpha: 0.35),
-                ),
-              ),
+            child: FlDashboardCard(
+              radius: FlCorner.xxl,
+              backgroundColor: scheme.brightness == Brightness.dark
+                  ? const Color(0xFF0C0E13)
+                  : const Color(0xFF151821),
+              padding: EdgeInsets.zero,
+              clipBehavior: Clip.antiAlias,
               child: filtered.isEmpty
                   ? Center(
-                      child: Text(
-                        widget.controller.isConnected
-                            ? '已连接控制台，等待实时日志输出...'
-                            : '未连接到服务器，请先在仪表盘或配置页连接节点',
-                        style: const TextStyle(
-                          color: Color(0xFF94A3B8),
-                          fontFamily: 'monospace',
-                          fontSize: 13,
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Text(
+                          widget.controller.isConnected
+                              ? '已连接控制台，等待实时日志输出...'
+                              : '未连接到服务器，请点击顶部状态胶囊连接节点',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Color(0xFF94A3B8),
+                            fontFamily: 'monospace',
+                            fontSize: 13,
+                          ),
                         ),
                       ),
                     )
-                  : SelectionArea(
-                      child: ListView.builder(
-                        controller: _scrollCtrl,
-                        padding: const EdgeInsets.all(12),
-                        itemCount: filtered.length,
-                        itemBuilder: (context, index) {
-                          final ConsoleLogEntry entry = filtered[index];
-                          final lvColor = _levelColor(entry.level);
-                          return Padding(
-                            padding: const EdgeInsets.only(bottom: 4),
-                            child: RichText(
-                              text: TextSpan(
-                                style: const TextStyle(
-                                  fontFamily: 'monospace',
-                                  fontSize: 12,
-                                  height: 1.42,
-                                  color: Color(0xFFE2E8F0),
-                                ),
-                                children: [
-                                  TextSpan(
-                                    text: '[${entry.formattedTime}] ',
-                                    style: const TextStyle(color: Color(0xFF64748B)),
+                  : ShaderMask(
+                      blendMode: BlendMode.dstIn,
+                      shaderCallback: (bounds) {
+                        if (bounds.height <= 40) {
+                          return const LinearGradient(
+                            colors: [Colors.black, Colors.black],
+                          ).createShader(bounds);
+                        }
+                        final topStop = (18.0 / bounds.height).clamp(0.0, 0.2);
+                        final botStop = (1.0 - 20.0 / bounds.height).clamp(0.8, 1.0);
+                        return LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: const [
+                            Colors.transparent,
+                            Colors.black,
+                            Colors.black,
+                            Colors.transparent,
+                          ],
+                          stops: [0.0, topStop, botStop, 1.0],
+                        ).createShader(bounds);
+                      },
+                      child: SelectionArea(
+                        child: ListView.builder(
+                          controller: _scrollCtrl,
+                          physics: const BouncingScrollPhysics(),
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+                          itemCount: filtered.length,
+                          itemBuilder: (context, index) {
+                            final ConsoleLogEntry entry = filtered[index];
+                            final lvColor = _levelColor(entry.level);
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 4.5),
+                              child: RichText(
+                                text: TextSpan(
+                                  style: const TextStyle(
+                                    fontFamily: 'monospace',
+                                    fontSize: 12,
+                                    height: 1.44,
+                                    color: Color(0xFFE5EAF2),
                                   ),
-                                  TextSpan(
-                                    text: '[${entry.level}] ',
-                                    style: TextStyle(
-                                      color: lvColor,
-                                      fontWeight: FontWeight.w700,
+                                  children: [
+                                    TextSpan(
+                                      text: '${entry.formattedTime} ',
+                                      style: const TextStyle(color: Color(0xFF64748B)),
                                     ),
-                                  ),
-                                  TextSpan(
-                                    text: '${entry.logger}: ',
-                                    style: const TextStyle(color: Color(0xFF93C5FD)),
-                                  ),
-                                  TextSpan(text: entry.message),
-                                ],
+                                    TextSpan(
+                                      text: '${entry.level} ',
+                                      style: TextStyle(
+                                        color: lvColor,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    TextSpan(
+                                      text: '${entry.logger} ',
+                                      style: const TextStyle(color: Color(0xFF93C5FD)),
+                                    ),
+                                    TextSpan(text: entry.message),
+                                  ],
+                                ),
                               ),
-                            ),
-                          );
-                        },
+                            );
+                          },
+                        ),
                       ),
                     ),
             ),
           ),
 
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
 
-          // Quick commands strip
+          // Borderless elastic quick command pills
           SizedBox(
-            height: 36,
+            height: 34,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
               itemCount: _quickCommands.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 6),
+              separatorBuilder: (_, __) => const SizedBox(width: 8),
               itemBuilder: (context, index) {
                 final cmd = _quickCommands[index];
-                return ActionChip(
-                  label: Text(
-                    '/$cmd',
-                    style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                return ElasticPress(
+                  onTap: () => _sendCommand(cmd),
+                  maxScaleBoost: 0.08,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    alignment: Alignment.center,
+                    decoration: ShapeDecoration(
+                      color: FlSurfaceLevel.card.colorOf(scheme),
+                      shape: FlShape.full,
+                    ),
+                    child: Text(
+                      '/$cmd',
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: scheme.onSurface,
+                      ),
+                    ),
                   ),
-                  onPressed: () => _sendCommand(cmd),
                 );
               },
             ),
           ),
 
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
 
-          // Command input bar
+          // Floating Glass Command Bar + Elastic Circular Send Button
           Row(
             children: [
               Expanded(
-                child: TextField(
-                  controller: _cmdCtrl,
-                  textInputAction: TextInputAction.send,
-                  onSubmitted: (_) => _sendCommand(),
-                  style: const TextStyle(fontFamily: 'monospace', fontSize: 14),
-                  decoration: InputDecoration(
-                    hintText: '输入控制台指令（无需 /）...',
-                    prefixText: '/ ',
-                    suffixIcon: widget.controller.commandHistory.isEmpty
-                        ? null
-                        : PopupMenuButton<String>(
+                child: LiquidGlassPane(
+                  style: LiquidGlassStyle.regular(scheme),
+                  borderRadius: FlCorner.full,
+                  shadows: FlShadows.dock(context),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: SizedBox(
+                    height: 46,
+                    child: Row(
+                      children: [
+                        Text(
+                          '/',
+                          style: TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: scheme.primary,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: _cmdCtrl,
+                            textInputAction: TextInputAction.send,
+                            onSubmitted: (_) => _sendCommand(),
+                            style: const TextStyle(fontFamily: 'monospace', fontSize: 14),
+                            decoration: const InputDecoration(
+                              filled: false,
+                              isCollapsed: true,
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              hintText: '输入控制台指令...',
+                            ),
+                          ),
+                        ),
+                        if (widget.controller.commandHistory.isNotEmpty)
+                          PopupMenuButton<String>(
                             tooltip: '历史指令',
-                            icon: const Icon(Icons.history, size: 20),
+                            icon: Icon(
+                              Icons.history_rounded,
+                              size: 19,
+                              color: scheme.onSurfaceVariant,
+                            ),
                             onSelected: (value) {
                               _cmdCtrl.text = value;
                               _cmdCtrl.selection = TextSelection.fromPosition(
@@ -273,29 +357,86 @@ class _ConsolePageState extends State<ConsolePage> {
                                 .map((h) => PopupMenuItem(value: h, child: Text(h)))
                                 .toList(),
                           ),
+                      ],
+                    ),
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
-              FilledButton(
-                style: FilledButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
+              const SizedBox(width: 10),
+              ElasticPress(
+                onTap: _sending ? null : () => _sendCommand(),
+                maxScaleBoost: 0.14,
+                child: Container(
+                  width: 46,
+                  height: 46,
+                  decoration: ShapeDecoration(
+                    color: scheme.primary,
+                    shape: FlShape.full,
+                    shadows: [
+                      BoxShadow(
+                        color: scheme.primary.withValues(alpha: 0.32),
+                        blurRadius: 12,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: Center(
+                    child: _sending
+                        ? SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: scheme.onPrimary,
+                            ),
+                          )
+                        : Icon(Icons.arrow_upward_rounded, size: 22, color: scheme.onPrimary),
                   ),
                 ),
-                onPressed: _sending ? null : () => _sendCommand(),
-                child: _sending
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.send_rounded, size: 20),
               ),
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _MiniCircleToggle extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final bool active;
+  final VoidCallback onTap;
+
+  const _MiniCircleToggle({
+    required this.icon,
+    required this.tooltip,
+    required this.active,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Tooltip(
+      message: tooltip,
+      child: ElasticPress(
+        onTap: onTap,
+        maxScaleBoost: 0.12,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          width: 36,
+          height: 36,
+          decoration: ShapeDecoration(
+            color: active ? scheme.primary : FlSurfaceLevel.card.colorOf(scheme),
+            shape: FlShape.full,
+          ),
+          child: Icon(
+            icon,
+            size: 18,
+            color: active ? scheme.onPrimary : scheme.onSurfaceVariant,
+          ),
+        ),
       ),
     );
   }

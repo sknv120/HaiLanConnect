@@ -5,7 +5,10 @@ import '../models/server_profile.dart';
 import '../services/api_client.dart';
 import '../services/bridge_controller.dart';
 import '../theme/flclash_theme.dart';
+import '../widgets/elastic_motion.dart';
 import '../widgets/fl_card.dart';
+import '../widgets/fl_controls.dart';
+import '../widgets/fl_navigation_dock.dart';
 
 class ProfilesSettingsPage extends StatelessWidget {
   final BridgeController controller;
@@ -26,7 +29,7 @@ class ProfilesSettingsPage extends StatelessWidget {
       useSafeArea: true,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setInner) {
-          final bottomInset = MediaQuery.of(ctx).viewInsets.bottom;
+          final bottomInset = MediaQuery.viewInsetsOf(ctx).bottom;
           return Padding(
             padding: EdgeInsets.fromLTRB(20, 4, 20, 24 + bottomInset),
             child: SingleChildScrollView(
@@ -36,9 +39,7 @@ class ProfilesSettingsPage extends StatelessWidget {
                 children: [
                   Text(
                     existing == null ? '添加 Paper 服务器节点' : '编辑服务器节点',
-                    style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w800,
-                        ),
+                    style: FlText.title2(ctx),
                   ),
                   const SizedBox(height: 16),
                   TextField(
@@ -88,15 +89,31 @@ class ProfilesSettingsPage extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('启用 HTTPS / WSS 加密'),
-                    subtitle: const Text('若前端挂了 Nginx/Caddy TLS 反向代理请开启'),
-                    value: useTls,
-                    onChanged: (v) => setInner(() => useTls = v),
-                  ),
                   const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '启用 HTTPS / WSS 加密',
+                              style: FlText.subheadline(ctx, emphasized: true),
+                            ),
+                            Text(
+                              '若前端挂了 Nginx/Caddy TLS 反代请开启',
+                              style: FlText.caption(ctx),
+                            ),
+                          ],
+                        ),
+                      ),
+                      FlSwitch(
+                        value: useTls,
+                        onChanged: (v) => setInner(() => useTls = v),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
                   SizedBox(
                     width: double.infinity,
                     child: FilledButton.icon(
@@ -158,9 +175,9 @@ class ProfilesSettingsPage extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              '在游戏内或控制台执行 /lianjie uri 获取链接并粘贴到下方：',
-              style: TextStyle(fontSize: 13),
+            Text(
+              '在服务端控制台执行 /lianjie uri 获取链接并粘贴到下方：',
+              style: FlText.footnote(ctx),
             ),
             const SizedBox(height: 12),
             TextField(
@@ -230,246 +247,374 @@ class ProfilesSettingsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
+    final scheme = Theme.of(context).colorScheme;
+    final topPad = FlFloatingHeader.topClearance(context);
+    final bottomPad = FlDockInsetScope.of(context);
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 36),
+      physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+      padding: EdgeInsets.fromLTRB(16, topPad + 4, 16, bottomPad + 20),
       children: [
-        // Profiles Section Header
-        Row(
-          children: [
-            Text(
-              '服务器节点',
-              style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
-            ),
-            const Spacer(),
-            OutlinedButton.icon(
-              onPressed: () => _openImportUriDialog(context),
-              icon: const Icon(Icons.link_rounded, size: 18),
-              label: const Text('导入链接'),
-            ),
-            const SizedBox(width: 8),
-            FilledButton.tonalIcon(
-              onPressed: () => _openProfileEditor(context),
-              icon: const Icon(Icons.add_rounded, size: 18),
-              label: const Text('添加'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-
-        if (controller.profiles.isEmpty)
-          FlCard(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 14),
-              child: Center(
-                child: Text(
-                  '暂无服务器配置，点击上方“添加”或“导入链接”创建节点',
-                  style: TextStyle(color: scheme.onSurfaceVariant),
-                ),
-              ),
-            ),
-          )
-        else
-          ...controller.profiles.map((p) {
-            final isSelected = controller.activeProfile?.id == p.id;
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: FlCard(
-                highlighted: isSelected,
-                padding: const EdgeInsets.all(14),
-                onTap: () => controller.selectProfile(p.id),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(
-                          isSelected ? Icons.check_circle_rounded : Icons.dns_outlined,
-                          color: isSelected ? scheme.primary : scheme.onSurfaceVariant,
-                          size: 21,
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Flexible(
-                                    child: Text(
-                                      p.name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 15.5,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                  ),
-                                  if (p.useTls) ...[
-                                    const SizedBox(width: 6),
-                                    const FlStatusPill(label: 'TLS', color: Color(0xFF10B981)),
-                                  ],
-                                ],
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                p.endpointLabel,
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  color: scheme.onSurfaceVariant,
-                                  fontFamily: 'monospace',
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        PopupMenuButton<String>(
-                          onSelected: (action) async {
-                            switch (action) {
-                              case 'test':
-                                await _testProfile(context, p);
-                                break;
-                              case 'copy':
-                                await Clipboard.setData(ClipboardData(text: p.toShareUri()));
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(content: Text('已复制导入链接')),
-                                  );
-                                }
-                                break;
-                              case 'edit':
-                                await _openProfileEditor(context, existing: p);
-                                break;
-                              case 'delete':
-                                await controller.deleteProfile(p.id);
-                                break;
-                            }
-                          },
-                          itemBuilder: (_) => const [
-                            PopupMenuItem(value: 'test', child: Text('测试连通性')),
-                            PopupMenuItem(value: 'copy', child: Text('复制分享链接')),
-                            PopupMenuItem(value: 'edit', child: Text('编辑配置')),
-                            PopupMenuItem(value: 'delete', child: Text('删除节点')),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }),
-
-        const SizedBox(height: 16),
-
-        // Appearance Section (FlClash Material You Settings)
-        FlCard(
-          title: '外观与主题 (FlClash 风格)',
-          icon: Icons.palette_outlined,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        // 1. Server Profiles Section (iOS 27 / FlClash Inset-Grouped Card)
+        FlSectionHeader(
+          title: '服务器节点',
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Text('深浅色模式', style: theme.textTheme.labelMedium),
-              const SizedBox(height: 8),
-              SizedBox(
-                width: double.infinity,
-                child: SegmentedButton<ThemeMode>(
-                  showSelectedIcon: false,
-                  segments: const [
-                    ButtonSegment(value: ThemeMode.system, label: Text('跟随系统')),
-                    ButtonSegment(value: ThemeMode.light, label: Text('浅色')),
-                    ButtonSegment(value: ThemeMode.dark, label: Text('深色')),
-                  ],
-                  selected: {controller.themeMode},
-                  onSelectionChanged: (set) => controller.setThemeMode(set.first),
+              ElasticPress(
+                onTap: () => _openImportUriDialog(context),
+                child: Container(
+                  height: 32,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  decoration: ShapeDecoration(
+                    color: FlSurfaceLevel.card.colorOf(scheme),
+                    shape: FlShape.full,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.link_rounded, size: 16, color: scheme.onSurface),
+                      const SizedBox(width: 5),
+                      Text(
+                        '导入',
+                        style: FlText.caption(context, emphasized: true, color: scheme.onSurface),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-              const SizedBox(height: 12),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('纯黑暗色模式 (AMOLED)'),
-                subtitle: const Text('深色主题下使用纯黑画布，贴合 OLED 屏幕'),
-                value: controller.pureBlack,
-                onChanged: controller.setPureBlack,
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('动态取色 (Material You)'),
-                subtitle: const Text('Android 12+ 自动提取系统壁纸主题色'),
-                value: controller.useDynamicColor,
-                onChanged: controller.setUseDynamicColor,
-              ),
-              const SizedBox(height: 10),
-              Text('预设强调色', style: theme.textTheme.labelMedium),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 12,
-                runSpacing: 10,
-                children: List.generate(FlClashTheme.presets.length, (idx) {
-                  final preset = FlClashTheme.presets[idx];
-                  final selected = controller.seedColorIndex == idx && !controller.useDynamicColor;
-                  return InkWell(
-                    borderRadius: BorderRadius.circular(999),
-                    onTap: () async {
-                      if (controller.useDynamicColor) {
-                        await controller.setUseDynamicColor(false);
-                      }
-                      await controller.setSeedColorIndex(idx);
-                    },
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        AnimatedContainer(
-                          duration: const Duration(milliseconds: 200),
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(
-                            color: preset.color,
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: selected ? scheme.onSurface : Colors.transparent,
-                              width: 2.5,
-                            ),
-                          ),
-                          child: selected
-                              ? const Icon(Icons.check, color: Colors.white, size: 18)
-                              : null,
+              const SizedBox(width: 8),
+              ElasticPress(
+                onTap: () => _openProfileEditor(context),
+                child: Container(
+                  height: 32,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  decoration: ShapeDecoration(
+                    color: scheme.primary,
+                    shape: FlShape.full,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.add_rounded, size: 16, color: scheme.onPrimary),
+                      const SizedBox(width: 4),
+                      Text(
+                        '添加',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: scheme.onPrimary,
                         ),
-                        const SizedBox(height: 4),
-                        Text(
-                          preset.name,
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                }),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ],
           ),
         ),
 
-        const SizedBox(height: 12),
-
-        // About card
-        FlCard(
-          title: '关于 LianJie',
-          icon: Icons.info_outline_rounded,
-          child: Text(
-            'LianJie v1.0.0\n配合 Paper 1.21.x 服务端插件 LianJieBridge 使用，提供 VPS 宿主机 CPU/内存/运行时长监控、Vault 经济管理、LuckPerms 权限组管理、玩家控制与实时控制台终端。',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: scheme.onSurfaceVariant,
-              height: 1.55,
+        if (controller.profiles.isEmpty)
+          FlDashboardCard(
+            radius: FlCorner.listGroup,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              child: Center(
+                child: Text(
+                  '暂无服务器配置，点击右上角“导入”或“添加”创建节点',
+                  style: FlText.footnote(context),
+                ),
+              ),
             ),
+          )
+        else
+          FlGroupedCard(
+            dividerIndent: 68,
+            showShadow: true,
+            children: controller.profiles.map((p) {
+              final isSelected = controller.activeProfile?.id == p.id;
+              return FlPressSurface(
+                borderRadius: 0,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                onTap: () => controller.selectProfile(p.id),
+                child: Row(
+                  children: [
+                    CookieBadge(
+                      active: isSelected,
+                      icon: Icons.dns_rounded,
+                      size: 40,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  p.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: FlText.subheadline(context, emphasized: true),
+                                ),
+                              ),
+                              if (p.useTls) ...[
+                                const SizedBox(width: 6),
+                                const FlStatusPill(label: 'TLS', tone: FlPillTone.ok),
+                              ],
+                            ],
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            p.endpointLabel,
+                            style: FlText.caption(context).copyWith(fontFamily: 'monospace'),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (isSelected)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 4),
+                        child: Icon(Icons.check_rounded, size: 20, color: scheme.primary),
+                      ),
+                    PopupMenuButton<String>(
+                      icon: Icon(Icons.more_horiz_rounded, color: scheme.onSurfaceVariant),
+                      onSelected: (action) async {
+                        switch (action) {
+                          case 'test':
+                            await _testProfile(context, p);
+                            break;
+                          case 'copy':
+                            await Clipboard.setData(ClipboardData(text: p.toShareUri()));
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('已复制导入链接')),
+                              );
+                            }
+                            break;
+                          case 'edit':
+                            await _openProfileEditor(context, existing: p);
+                            break;
+                          case 'delete':
+                            await controller.deleteProfile(p.id);
+                            break;
+                        }
+                      },
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(value: 'test', child: Text('测试连通性')),
+                        PopupMenuItem(value: 'copy', child: Text('复制分享链接')),
+                        PopupMenuItem(value: 'edit', child: Text('编辑配置')),
+                        PopupMenuItem(value: 'delete', child: Text('删除节点')),
+                      ],
+                    ),
+                  ],
+                ),
+              );
+            }).toList(),
           ),
+
+        const SizedBox(height: 20),
+
+        // 2. Liquid Glass & Visual Appearance Section (FlClash v0.9.5 Theme Controls)
+        const FlSectionHeader(title: '液态玻璃与外观'),
+        FlGroupedCard(
+          dividerIndent: 16,
+          showShadow: true,
+          children: [
+            // Theme Mode Segmented Control
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('深浅色模式', style: FlText.subheadline(context, emphasized: true)),
+                  const SizedBox(height: 10),
+                  FlSegmentedControl<ThemeMode>(
+                    items: const [
+                      (ThemeMode.system, '跟随系统'),
+                      (ThemeMode.light, '浅色'),
+                      (ThemeMode.dark, '深色'),
+                    ],
+                    selected: controller.themeMode,
+                    onChanged: controller.setThemeMode,
+                  ),
+                ],
+              ),
+            ),
+
+            // Liquid Glass master toggle
+            _SettingsSwitchRow(
+              icon: Icons.auto_awesome_rounded,
+              title: '液态玻璃效果 (Liquid Glass)',
+              subtitle: '浮动导航栏、顶栏按钮与按压水滴折射光效',
+              value: controller.liquidGlassEnabled,
+              onChanged: controller.setLiquidGlassEnabled,
+              showCookieIcon: true,
+            ),
+
+            // High-quality GLSL refraction toggle
+            if (controller.liquidGlassEnabled)
+              _SettingsSwitchRow(
+                icon: Icons.blur_on_rounded,
+                title: '极致光学折射 (GLSL Shader)',
+                subtitle: '开启边缘折射与微弱色散，关闭可切换轻量化高斯模糊',
+                value: controller.liquidGlassHighQuality,
+                onChanged: controller.setLiquidGlassHighQuality,
+              ),
+
+            // Pure black AMOLED toggle
+            _SettingsSwitchRow(
+              icon: Icons.contrast_rounded,
+              title: '纯黑暗色模式 (AMOLED)',
+              subtitle: '深色模式下画布使用纯黑，保留清晰卡片阶梯层次',
+              value: controller.pureBlack,
+              onChanged: controller.setPureBlack,
+            ),
+
+            // Dynamic Material You color toggle
+            _SettingsSwitchRow(
+              icon: Icons.color_lens_outlined,
+              title: '系统壁纸动态取色',
+              subtitle: 'Android 12+ 自动提取壁纸强调色',
+              value: controller.useDynamicColor,
+              onChanged: controller.setUseDynamicColor,
+            ),
+
+            // Curated FlClash color swatches
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('强调色', style: FlText.subheadline(context, emphasized: true)),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 14,
+                    runSpacing: 12,
+                    children: List.generate(FlClashTheme.presets.length, (idx) {
+                      final preset = FlClashTheme.presets[idx];
+                      final selected =
+                          controller.seedColorIndex == idx && !controller.useDynamicColor;
+                      return ElasticPress(
+                        maxScaleBoost: 0.14,
+                        onTap: () async {
+                          if (controller.useDynamicColor) {
+                            await controller.setUseDynamicColor(false);
+                          }
+                          await controller.setSeedColorIndex(idx);
+                        },
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            AnimatedContainer(
+                              duration: const Duration(milliseconds: 220),
+                              curve: Curves.easeOutCubic,
+                              width: 38,
+                              height: 38,
+                              decoration: BoxDecoration(
+                                color: preset.color,
+                                shape: BoxShape.circle,
+                                boxShadow: selected
+                                    ? [
+                                        BoxShadow(
+                                          color: preset.color.withValues(alpha: 0.45),
+                                          blurRadius: 12,
+                                          spreadRadius: 1,
+                                        ),
+                                      ]
+                                    : null,
+                              ),
+                              child: selected
+                                  ? const Icon(Icons.check_rounded, color: Colors.white, size: 19)
+                                  : null,
+                            ),
+                            const SizedBox(height: 5),
+                            Text(preset.name, style: FlText.caption(context)),
+                          ],
+                        ),
+                      );
+                    }),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+
+        const SizedBox(height: 20),
+
+        // 3. About Section
+        const FlSectionHeader(title: '关于'),
+        FlGroupedCard(
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(
+                'LianJie v1.1.0 · Liquid Glass Edition\n配合 Paper 1.21.x 插件 LianJieBridge 使用，实时监控 VPS CPU / 内存 / 运行时长与 TPS，并集成 Vault 经济、LuckPerms 权限组、玩家控制与流式控制台。',
+                style: FlText.footnote(context).copyWith(height: 1.55),
+              ),
+            ),
+          ],
         ),
       ],
+    );
+  }
+}
+
+class _SettingsSwitchRow extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+  final bool showCookieIcon;
+
+  const _SettingsSwitchRow({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.value,
+    required this.onChanged,
+    this.showCookieIcon = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return FlPressSurface(
+      borderRadius: 0,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+      onTap: () => onChanged(!value),
+      child: Row(
+        children: [
+          if (showCookieIcon)
+            CookieBadge(active: value, icon: icon, size: 38)
+          else
+            Container(
+              width: 38,
+              height: 38,
+              decoration: ShapeDecoration(
+                color: FlSurfaceLevel.block.colorOf(scheme),
+                shape: FlShape.all(12),
+              ),
+              child: Icon(icon, size: 19, color: scheme.onSurfaceVariant),
+            ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: FlText.subheadline(context, emphasized: true)),
+                const SizedBox(height: 2),
+                Text(subtitle, style: FlText.caption(context)),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          FlSwitch(value: value, onChanged: onChanged),
+        ],
+      ),
     );
   }
 }

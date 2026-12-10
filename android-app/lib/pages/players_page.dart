@@ -1,10 +1,16 @@
+import 'dart:math' as math;
+import 'dart:ui' show FontFeature;
 import 'package:flutter/material.dart';
 
 import '../models/economy_models.dart';
 import '../models/luckperms_models.dart';
 import '../models/player_models.dart';
 import '../services/bridge_controller.dart';
+import '../theme/flclash_theme.dart';
+import '../widgets/elastic_motion.dart';
 import '../widgets/fl_card.dart';
+import '../widgets/fl_controls.dart';
+import '../widgets/fl_navigation_dock.dart';
 import '../widgets/group_detail_sheet.dart';
 import '../widgets/player_detail_sheet.dart';
 
@@ -178,116 +184,181 @@ class _PlayersPageState extends State<PlayersPage> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final topPad = FlFloatingHeader.topClearance(context);
+    final bottomPad = FlDockInsetScope.of(context);
+    final viewBottom = MediaQuery.viewInsetsOf(context).bottom;
 
-    return Column(
-      children: [
-        // Segmented Navigation (FlClash pill tab switcher)
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-          child: SizedBox(
-            width: double.infinity,
-            child: SegmentedButton<int>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: 0, label: Text('玩家')),
-                ButtonSegment(value: 1, label: Text('经济')),
-                ButtonSegment(value: 2, label: Text('权限组')),
-                ButtonSegment(value: 3, label: Text('封禁')),
+    return RefreshIndicator(
+      edgeOffset: topPad,
+      onRefresh: () => _refreshCurrentSection(silent: false),
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          topPad + 4,
+          16,
+          math.max(bottomPad + 16, viewBottom + 16),
+        ),
+        children: [
+          // Physics-driven sliding pill SegmentedControl
+          FlSegmentedControl<int>(
+            items: const [
+              (0, '玩家'),
+              (1, '经济'),
+              (2, '权限组'),
+              (3, '封禁'),
+            ],
+            selected: _section,
+            onChanged: (next) {
+              setState(() => _section = next);
+              _refreshCurrentSection(silent: false);
+            },
+          ),
+          const SizedBox(height: 14),
+
+          // Context toolbar per section
+          if (_section == 0) ...[
+            Row(
+              children: [
+                Expanded(
+                  child: Container(
+                    height: 44,
+                    decoration: ShapeDecoration(
+                      color: FlSurfaceLevel.card.colorOf(scheme),
+                      shape: FlShape.full,
+                    ),
+                    child: TextField(
+                      controller: _searchCtrl,
+                      decoration: InputDecoration(
+                        filled: false,
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        hintText: '搜索在线玩家 / 权限组...',
+                        hintStyle: FlText.subheadline(context, color: scheme.onSurfaceVariant),
+                        prefixIcon: Icon(
+                          Icons.search_rounded,
+                          size: 20,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                        suffixIcon: _searchQuery.isNotEmpty
+                            ? IconButton(
+                                icon: const Icon(Icons.close_rounded, size: 18),
+                                onPressed: () {
+                                  _searchCtrl.clear();
+                                  setState(() => _searchQuery = '');
+                                },
+                              )
+                            : null,
+                        contentPadding: const EdgeInsets.symmetric(vertical: 11),
+                      ),
+                      onChanged: (v) => setState(() => _searchQuery = v.trim().toLowerCase()),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                ElasticPress(
+                  onTap: _lookupOfflinePlayerDialog,
+                  child: Container(
+                    height: 44,
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    decoration: ShapeDecoration(
+                      color: FlSurfaceLevel.card.colorOf(scheme),
+                      shape: FlShape.full,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.person_search_rounded, size: 19, color: scheme.primary),
+                        const SizedBox(width: 6),
+                        Text(
+                          '离线查',
+                          style: FlText.footnote(context, emphasized: true, color: scheme.onSurface),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ],
-              selected: {_section},
-              onSelectionChanged: (set) {
-                setState(() => _section = set.first);
-                _refreshCurrentSection(silent: false);
+            ),
+            const SizedBox(height: 14),
+          ] else if (_section == 2) ...[
+            FlSectionHeader(
+              title: 'LuckPerms 权限组 (${widget.controller.luckPermsGroups.length})',
+              trailing: ElasticPress(
+                onTap: _createGroupDialog,
+                child: Container(
+                  height: 32,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  decoration: ShapeDecoration(
+                    color: scheme.primary,
+                    shape: FlShape.full,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.add_rounded, size: 16, color: scheme.onPrimary),
+                      const SizedBox(width: 4),
+                      Text(
+                        '新建权限组',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: scheme.onPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+
+          // Smooth section transition
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 200),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeIn,
+            transitionBuilder: (child, anim) => FadeTransition(
+              opacity: anim,
+              child: SlideTransition(
+                position: Tween<Offset>(
+                  begin: const Offset(0, 0.02),
+                  end: Offset.zero,
+                ).animate(anim),
+                child: child,
+              ),
+            ),
+            child: KeyedSubtree(
+              key: ValueKey<int>(_section),
+              child: switch (_section) {
+                0 => _buildOnlinePlayersSection(context),
+                1 => _buildEconomySection(context),
+                2 => _buildGroupsSection(context),
+                _ => _buildBannedSection(context),
               },
             ),
           ),
-        ),
-
-        // Toolbar row for players/groups
-        if (_section == 0)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _searchCtrl,
-                    decoration: InputDecoration(
-                      hintText: '搜索在线玩家 / 权限组...',
-                      prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                      suffixIcon: _searchQuery.isNotEmpty
-                          ? IconButton(
-                              icon: const Icon(Icons.close, size: 18),
-                              onPressed: () {
-                                _searchCtrl.clear();
-                                setState(() => _searchQuery = '');
-                              },
-                            )
-                          : null,
-                    ),
-                    onChanged: (v) => setState(() => _searchQuery = v.trim().toLowerCase()),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                FilledButton.tonalIcon(
-                  onPressed: _lookupOfflinePlayerDialog,
-                  icon: const Icon(Icons.person_search_rounded, size: 18),
-                  label: const Text('离线查'),
-                ),
-              ],
-            ),
-          )
-        else if (_section == 2)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    '共 ${widget.controller.luckPermsGroups.length} 个 LuckPerms 权限组',
-                    style: TextStyle(
-                      color: scheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                FilledButton.tonalIcon(
-                  onPressed: _createGroupDialog,
-                  icon: const Icon(Icons.add, size: 18),
-                  label: const Text('新建权限组'),
-                ),
-              ],
-            ),
-          ),
-
-        // Main content
-        Expanded(
-          child: RefreshIndicator(
-            onRefresh: () => _refreshCurrentSection(silent: false),
-            child: switch (_section) {
-              0 => _buildOnlinePlayersList(context),
-              1 => _buildEconomyTab(context),
-              2 => _buildGroupsTab(context),
-              _ => _buildBannedTab(context),
-            },
-          ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
-  Widget _buildOnlinePlayersList(BuildContext context) {
+  Widget _buildOnlinePlayersSection(BuildContext context) {
     final ctrl = widget.controller;
     final scheme = Theme.of(context).colorScheme;
 
     if (ctrl.activeProfile == null) {
-      return _emptyState('请先配置并连接服务器');
+      return _emptyCard('请先配置并连接服务器');
     }
     if (ctrl.loadingPlayers && ctrl.playersOverview == null) {
-      return const Center(child: CircularProgressIndicator());
+      return const Padding(
+        padding: EdgeInsets.only(top: 64),
+        child: Center(child: CircularProgressIndicator()),
+      );
     }
     if (ctrl.playersError != null && ctrl.playersOverview == null) {
-      return _emptyState(ctrl.playersError!, isError: true);
+      return _emptyCard(ctrl.playersError!, isError: true);
     }
 
     final all = ctrl.playersOverview?.online ?? const <PlayerInfo>[];
@@ -300,23 +371,22 @@ class _PlayersPageState extends State<PlayersPage> {
           }).toList();
 
     if (filtered.isEmpty) {
-      return _emptyState(
+      return _emptyCard(
         all.isEmpty ? '当前没有在线玩家\n可点击右上角“离线查”管理离线玩家' : '未找到匹配的在线玩家',
       );
     }
 
-    return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
-      itemCount: filtered.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 10),
-      itemBuilder: (context, index) {
-        final p = filtered[index];
-        final pingColor = p.ping < 80
-            ? const Color(0xFF10B981)
-            : (p.ping < 180 ? const Color(0xFFF59E0B) : scheme.error);
+    return FlGroupedCard(
+      dividerIndent: 68,
+      showShadow: true,
+      children: filtered.map((p) {
+        final pingTone = p.ping < 80
+            ? FlPillTone.ok
+            : (p.ping < 180 ? FlPillTone.warn : FlPillTone.error);
 
-        return FlCard(
-          padding: const EdgeInsets.all(14),
+        return FlPressSurface(
+          borderRadius: 0,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
           onTap: () => PlayerDetailSheet.show(
             context,
             controller: widget.controller,
@@ -324,15 +394,17 @@ class _PlayersPageState extends State<PlayersPage> {
           ),
           child: Row(
             children: [
-              CircleAvatar(
-                radius: 21,
-                backgroundColor: scheme.primaryContainer,
+              Container(
+                width: 40,
+                height: 40,
+                alignment: Alignment.center,
+                decoration: ShapeDecoration(
+                  color: FlSurfaceLevel.block.colorOf(scheme),
+                  shape: FlShape.all(14),
+                ),
                 child: Text(
                   p.name.isNotEmpty ? p.name[0].toUpperCase() : '?',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w800,
-                    color: scheme.onPrimaryContainer,
-                  ),
+                  style: FlText.headline(context, color: scheme.primary),
                 ),
               ),
               const SizedBox(width: 12),
@@ -347,43 +419,37 @@ class _PlayersPageState extends State<PlayersPage> {
                             p.name,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 15.5,
-                              fontWeight: FontWeight.w700,
-                            ),
+                            style: FlText.subheadline(context, emphasized: true),
                           ),
                         ),
                         if (p.primaryGroup.isNotEmpty) ...[
                           const SizedBox(width: 8),
-                          FlStatusPill(label: p.primaryGroup, color: scheme.primary),
+                          FlStatusPill(label: p.primaryGroup, tone: FlPillTone.primary),
                         ],
                         if (p.op) ...[
                           const SizedBox(width: 6),
-                          const FlStatusPill(label: 'OP', color: Color(0xFFF59E0B)),
+                          const FlStatusPill(label: 'OP', tone: FlPillTone.warn),
                         ],
                       ],
                     ),
-                    const SizedBox(height: 5),
+                    const SizedBox(height: 4),
                     Wrap(
-                      spacing: 12,
-                      runSpacing: 4,
+                      spacing: 10,
+                      runSpacing: 2,
                       children: [
-                        Text(
-                          '${p.world} · ${p.gameMode}',
-                          style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
-                        ),
+                        Text('${p.world} · ${p.gameMode}', style: FlText.caption(context)),
                         Text(
                           'HP ${p.health.toStringAsFixed(0)}/${p.maxHealth.toStringAsFixed(0)}',
-                          style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                          style: FlText.caption(context),
                         ),
                         if (p.balance != null)
                           Text(
                             p.balanceFormatted.isNotEmpty
                                 ? p.balanceFormatted
                                 : p.balance!.toStringAsFixed(2),
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
+                            style: FlText.caption(
+                              context,
+                              emphasized: true,
                               color: scheme.primary,
                             ),
                           ),
@@ -393,200 +459,201 @@ class _PlayersPageState extends State<PlayersPage> {
                 ),
               ),
               const SizedBox(width: 8),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  FlStatusPill(label: '${p.ping}ms', color: pingColor),
-                  const SizedBox(height: 6),
-                  Icon(Icons.tune_rounded, size: 18, color: scheme.onSurfaceVariant),
-                ],
-              ),
+              FlStatusPill(label: '${p.ping}ms', tone: pingTone),
+              const SizedBox(width: 4),
+              Icon(Icons.chevron_right_rounded, size: 18, color: scheme.onSurfaceVariant),
             ],
           ),
         );
-      },
+      }).toList(),
     );
   }
 
-  Widget _buildEconomyTab(BuildContext context) {
+  Widget _buildEconomySection(BuildContext context) {
     final ctrl = widget.controller;
     final scheme = Theme.of(context).colorScheme;
 
     if (ctrl.loadingEconomy && ctrl.economyTop == null) {
-      return const Center(child: CircularProgressIndicator());
+      return const Padding(
+        padding: EdgeInsets.only(top: 64),
+        child: Center(child: CircularProgressIndicator()),
+      );
     }
     if (ctrl.economyError != null && ctrl.economyTop == null) {
-      return _emptyState(ctrl.economyError!, isError: true);
+      return _emptyCard(ctrl.economyError!, isError: true);
     }
 
     final top = ctrl.economyTop;
     if (top == null || !top.status.available) {
-      return _emptyState('服务端未检测到 Vault 经济插件\n（支持 EssentialsX / XConomy / CMI 等）');
+      return _emptyCard('服务端未检测到 Vault 经济插件\n（支持 EssentialsX / XConomy / CMI 等）');
     }
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        FlCard(
-          padding: const EdgeInsets.all(14),
+        FlDashboardCard(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          radius: FlCorner.listGroup,
           child: Row(
             children: [
-              Icon(Icons.account_balance_wallet_outlined, color: scheme.primary),
-              const SizedBox(width: 10),
+              CookieBadge(
+                active: true,
+                icon: Icons.account_balance_wallet_outlined,
+                size: 40,
+              ),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Vault 经济引擎: ${top.status.provider}',
-                      style: const TextStyle(fontWeight: FontWeight.w700),
+                      'Vault · ${top.status.provider}',
+                      style: FlText.subheadline(context, emphasized: true),
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '点击任意玩家行可直接管理余额与权限组',
-                      style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                      '点击任意玩家可直接增减或设定余额',
+                      style: FlText.caption(context),
                     ),
                   ],
                 ),
               ),
-              IconButton(
-                tooltip: '查询/修改任意玩家余额',
-                onPressed: _lookupOfflinePlayerDialog,
-                icon: const Icon(Icons.person_search_rounded),
+              ElasticPress(
+                onTap: _lookupOfflinePlayerDialog,
+                child: Container(
+                  width: 38,
+                  height: 38,
+                  decoration: ShapeDecoration(
+                    color: FlSurfaceLevel.block.colorOf(scheme),
+                    shape: FlShape.full,
+                  ),
+                  child: Icon(Icons.person_search_rounded, size: 19, color: scheme.primary),
+                ),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
         if (top.entries.isEmpty)
-          FlCard(
-            child: Center(
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Text(
-                  '暂无玩家经济记录',
-                  style: TextStyle(color: scheme.onSurfaceVariant),
-                ),
-              ),
-            ),
-          )
+          _emptyCard('暂无玩家经济记录')
         else
-          ...top.entries.map((entry) => Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: _buildEconomyEntryCard(context, entry),
-              )),
+          FlGroupedCard(
+            dividerIndent: 62,
+            showShadow: true,
+            children: top.entries.map((EconomyRankEntry entry) {
+              final isTop3 = entry.rank <= 3;
+              return FlPressSurface(
+                borderRadius: 0,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                onTap: () => PlayerDetailSheet.show(
+                  context,
+                  controller: widget.controller,
+                  player: PlayerInfo(
+                    uuid: entry.uuid,
+                    name: entry.name,
+                    displayName: entry.name,
+                    online: entry.online,
+                    balance: entry.balance,
+                    balanceFormatted: entry.formatted,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 34,
+                      height: 34,
+                      alignment: Alignment.center,
+                      decoration: ShapeDecoration(
+                        color: isTop3
+                            ? scheme.primaryContainer
+                            : FlSurfaceLevel.block.colorOf(scheme),
+                        shape: FlShape.all(11),
+                      ),
+                      child: Text(
+                        '#${entry.rank}',
+                        style: FlText.caption(
+                          context,
+                          emphasized: true,
+                          color: isTop3 ? scheme.onPrimaryContainer : scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Text(
+                                entry.name,
+                                style: FlText.subheadline(context, emphasized: true),
+                              ),
+                              if (entry.online) ...[
+                                const SizedBox(width: 6),
+                                Container(
+                                  width: 6.5,
+                                  height: 6.5,
+                                  decoration: BoxDecoration(
+                                    color: context.flStatus.ok,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                          Text(
+                            entry.online ? '在线' : '离线',
+                            style: FlText.caption(context),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Text(
+                      entry.formatted.isNotEmpty
+                          ? entry.formatted
+                          : entry.balance.toStringAsFixed(2),
+                      style: FlText.subheadline(
+                        context,
+                        emphasized: true,
+                        color: scheme.onSurface,
+                      ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+                    ),
+                    const SizedBox(width: 4),
+                    Icon(Icons.chevron_right_rounded, size: 18, color: scheme.onSurfaceVariant),
+                  ],
+                ),
+              );
+            }).toList(),
+          ),
       ],
     );
   }
 
-  Widget _buildEconomyEntryCard(BuildContext context, EconomyRankEntry entry) {
-    final scheme = Theme.of(context).colorScheme;
-    final rankColor = switch (entry.rank) {
-      1 => const Color(0xFFF59E0B),
-      2 => const Color(0xFF94A3B8),
-      3 => const Color(0xFFCD7F32),
-      _ => scheme.primary,
-    };
-
-    return FlCard(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      onTap: () => PlayerDetailSheet.show(
-        context,
-        controller: widget.controller,
-        player: PlayerInfo(
-          uuid: entry.uuid,
-          name: entry.name,
-          displayName: entry.name,
-          online: entry.online,
-          balance: entry.balance,
-          balanceFormatted: entry.formatted,
-        ),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 32,
-            height: 32,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: rankColor.withValues(alpha: 0.16),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Text(
-              '#${entry.rank}',
-              style: TextStyle(
-                fontWeight: FontWeight.w800,
-                fontSize: 13,
-                color: rankColor,
-              ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Text(
-                      entry.name,
-                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
-                    ),
-                    if (entry.online) ...[
-                      const SizedBox(width: 6),
-                      Container(
-                        width: 7,
-                        height: 7,
-                        decoration: const BoxDecoration(
-                          color: Color(0xFF10B981),
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-                Text(
-                  entry.online ? '在线' : '离线',
-                  style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
-                ),
-              ],
-            ),
-          ),
-          Text(
-            entry.formatted.isNotEmpty ? entry.formatted : entry.balance.toStringAsFixed(2),
-            style: TextStyle(
-              fontWeight: FontWeight.w800,
-              fontSize: 15,
-              color: scheme.primary,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildGroupsTab(BuildContext context) {
+  Widget _buildGroupsSection(BuildContext context) {
     final ctrl = widget.controller;
     final scheme = Theme.of(context).colorScheme;
 
     if (ctrl.loadingGroups && ctrl.luckPermsGroups.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
+      return const Padding(
+        padding: EdgeInsets.only(top: 64),
+        child: Center(child: CircularProgressIndicator()),
+      );
     }
     if (ctrl.groupsError != null && ctrl.luckPermsGroups.isEmpty) {
-      return _emptyState(ctrl.groupsError!, isError: true);
+      return _emptyCard(ctrl.groupsError!, isError: true);
     }
     if (ctrl.luckPermsGroups.isEmpty) {
-      return _emptyState('暂无 LuckPerms 权限组数据');
+      return _emptyCard('暂无 LuckPerms 权限组数据');
     }
 
-    return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
-      itemCount: ctrl.luckPermsGroups.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 10),
-      itemBuilder: (context, index) {
-        final LpGroupInfo g = ctrl.luckPermsGroups[index];
-        return FlCard(
-          padding: const EdgeInsets.all(14),
+    return FlGroupedCard(
+      dividerIndent: 68,
+      showShadow: true,
+      children: ctrl.luckPermsGroups.map((LpGroupInfo g) {
+        return FlPressSurface(
+          borderRadius: 0,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
           onTap: () => GroupDetailSheet.show(
             context,
             controller: widget.controller,
@@ -598,15 +665,11 @@ class _PlayersPageState extends State<PlayersPage> {
                 width: 40,
                 height: 40,
                 alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: scheme.secondaryContainer,
-                  borderRadius: BorderRadius.circular(12),
+                decoration: ShapeDecoration(
+                  color: FlSurfaceLevel.block.colorOf(scheme),
+                  shape: FlShape.all(14),
                 ),
-                child: Icon(
-                  Icons.shield_outlined,
-                  size: 20,
-                  color: scheme.onSecondaryContainer,
-                ),
+                child: Icon(Icons.shield_outlined, size: 20, color: scheme.onSurfaceVariant),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -615,53 +678,48 @@ class _PlayersPageState extends State<PlayersPage> {
                   children: [
                     Row(
                       children: [
-                        Text(
-                          g.name,
-                          style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
-                        ),
+                        Text(g.name, style: FlText.subheadline(context, emphasized: true)),
                         const SizedBox(width: 8),
-                        FlStatusPill(label: '权重 ${g.weight}', color: scheme.primary),
+                        FlStatusPill(label: '权重 ${g.weight}', tone: FlPillTone.idle),
                       ],
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      '${g.permissionCount} 个权限节点'
-                      '${g.prefix.isNotEmpty ? ' · 前缀: ${g.prefix}' : ''}'
-                      '${g.parents.isNotEmpty ? ' · 继承: ${g.parents.join(", ")}' : ''}',
+                      '${g.permissionCount} 节点'
+                      '${g.prefix.isNotEmpty ? ' · 前缀 ${g.prefix}' : ''}'
+                      '${g.parents.isNotEmpty ? ' · 继承 ${g.parents.join(", ")}' : ''}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                      style: FlText.caption(context),
                     ),
                   ],
                 ),
               ),
-              Icon(Icons.chevron_right_rounded, color: scheme.onSurfaceVariant),
+              Icon(Icons.chevron_right_rounded, size: 18, color: scheme.onSurfaceVariant),
             ],
           ),
         );
-      },
+      }).toList(),
     );
   }
 
-  Widget _buildBannedTab(BuildContext context) {
+  Widget _buildBannedSection(BuildContext context) {
     final banned = widget.controller.playersOverview?.banned ?? const <BannedPlayerInfo>[];
     final scheme = Theme.of(context).colorScheme;
 
     if (banned.isEmpty) {
-      return _emptyState('当前没有被封禁的玩家');
+      return _emptyCard('当前没有被封禁的玩家');
     }
 
-    return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
-      itemCount: banned.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 10),
-      itemBuilder: (context, index) {
-        final b = banned[index];
-        return FlCard(
-          padding: const EdgeInsets.all(14),
+    return FlGroupedCard(
+      dividerIndent: 16,
+      showShadow: true,
+      children: banned.map((b) {
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
           child: Row(
             children: [
-              Icon(Icons.block_rounded, color: scheme.error),
+              Icon(Icons.block_rounded, size: 20, color: scheme.error),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -669,66 +727,72 @@ class _PlayersPageState extends State<PlayersPage> {
                   children: [
                     Row(
                       children: [
-                        Text(
-                          b.name,
-                          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
-                        ),
+                        Text(b.name, style: FlText.subheadline(context, emphasized: true)),
                         const SizedBox(width: 8),
                         FlStatusPill(
                           label: b.isPermanent ? '永久' : '限时',
-                          color: scheme.error,
+                          tone: FlPillTone.error,
                         ),
                       ],
                     ),
                     const SizedBox(height: 3),
                     Text(
                       '原因: ${b.reason.isEmpty ? "无" : b.reason} · 来源: ${b.source}',
-                      style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                      style: FlText.caption(context),
                     ),
                   ],
                 ),
               ),
-              FilledButton.tonal(
-                onPressed: () => _unbanPlayer(b),
-                child: const Text('解封'),
+              ElasticPress(
+                onTap: () => _unbanPlayer(b),
+                child: Container(
+                  height: 34,
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  alignment: Alignment.center,
+                  decoration: ShapeDecoration(
+                    color: FlSurfaceLevel.block.colorOf(scheme),
+                    shape: FlShape.full,
+                  ),
+                  child: Text(
+                    '解封',
+                    style: FlText.footnote(context, emphasized: true, color: scheme.primary),
+                  ),
+                ),
               ),
             ],
           ),
         );
-      },
+      }).toList(),
     );
   }
 
-  Widget _emptyState(String text, {bool isError = false}) {
+  Widget _emptyCard(String text, {bool isError = false}) {
     final scheme = Theme.of(context).colorScheme;
-    return ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      children: [
-        const SizedBox(height: 80),
-        Center(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 28),
-            child: Column(
-              children: [
-                Icon(
-                  isError ? Icons.error_outline_rounded : Icons.inbox_outlined,
-                  size: 44,
-                  color: isError ? scheme.error : scheme.outline,
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  text,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: isError ? scheme.error : scheme.onSurfaceVariant,
-                    height: 1.5,
-                  ),
-                ),
-              ],
-            ),
+    return FlDashboardCard(
+      radius: FlCorner.listGroup,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 12),
+        child: Center(
+          child: Column(
+            children: [
+              Icon(
+                isError ? Icons.error_outline_rounded : Icons.inbox_outlined,
+                size: 38,
+                color: isError ? scheme.error : scheme.onSurfaceVariant,
+              ),
+              const SizedBox(height: 10),
+              Text(
+                text,
+                textAlign: TextAlign.center,
+                style: FlText.footnote(
+                  context,
+                  color: isError ? scheme.error : scheme.onSurfaceVariant,
+                ).copyWith(height: 1.5),
+              ),
+            ],
           ),
         ),
-      ],
+      ),
     );
   }
 }

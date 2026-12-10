@@ -29,15 +29,20 @@ class BridgeController extends ChangeNotifier {
   static const _kPureBlackKey = 'lj_pure_black_v1';
   static const _kDynamicColorKey = 'lj_dynamic_color_v1';
   static const _kSeedIndexKey = 'lj_seed_index_v1';
+  static const _kLiquidGlassKey = 'lj_liquid_glass_v1';
+  static const _kLiquidGlassHighQualityKey = 'lj_liquid_glass_hq_v1';
 
   static const int _maxSamples = 45;
   static const int _maxConsoleLogs = 600;
 
-  // Appearance state
+  // Appearance state (uses dedicated notifier so MaterialApp never rebuilds on logs/metrics)
+  final ValueNotifier<int> appearanceRevision = ValueNotifier<int>(0);
   ThemeMode themeMode = ThemeMode.system;
   bool pureBlack = false;
-  bool useDynamicColor = true;
+  bool useDynamicColor = false;
   int seedColorIndex = 0;
+  bool liquidGlassEnabled = true;
+  bool liquidGlassHighQuality = true;
 
   // Profiles state
   List<ServerProfile> profiles = [];
@@ -105,8 +110,11 @@ class BridgeController extends ChangeNotifier {
     final modeIndex = prefs.getInt(_kThemeModeKey) ?? 0;
     themeMode = ThemeMode.values[modeIndex.clamp(0, ThemeMode.values.length - 1)];
     pureBlack = prefs.getBool(_kPureBlackKey) ?? false;
-    useDynamicColor = prefs.getBool(_kDynamicColorKey) ?? true;
+    useDynamicColor = prefs.getBool(_kDynamicColorKey) ?? false;
     seedColorIndex = prefs.getInt(_kSeedIndexKey) ?? 0;
+    liquidGlassEnabled = prefs.getBool(_kLiquidGlassKey) ?? true;
+    liquidGlassHighQuality = prefs.getBool(_kLiquidGlassHighQualityKey) ?? true;
+    appearanceRevision.value++;
 
     final rawProfiles = prefs.getString(_kProfilesKey);
     if (rawProfiles != null && rawProfiles.isNotEmpty) {
@@ -135,6 +143,7 @@ class BridgeController extends ChangeNotifier {
 
   Future<void> setThemeMode(ThemeMode mode) async {
     themeMode = mode;
+    appearanceRevision.value++;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt(_kThemeModeKey, mode.index);
@@ -142,6 +151,7 @@ class BridgeController extends ChangeNotifier {
 
   Future<void> setPureBlack(bool value) async {
     pureBlack = value;
+    appearanceRevision.value++;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_kPureBlackKey, value);
@@ -149,6 +159,7 @@ class BridgeController extends ChangeNotifier {
 
   Future<void> setUseDynamicColor(bool value) async {
     useDynamicColor = value;
+    appearanceRevision.value++;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_kDynamicColorKey, value);
@@ -156,9 +167,26 @@ class BridgeController extends ChangeNotifier {
 
   Future<void> setSeedColorIndex(int index) async {
     seedColorIndex = index.clamp(0, FlClashTheme.presets.length - 1);
+    appearanceRevision.value++;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt(_kSeedIndexKey, seedColorIndex);
+  }
+
+  Future<void> setLiquidGlassEnabled(bool value) async {
+    liquidGlassEnabled = value;
+    appearanceRevision.value++;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kLiquidGlassKey, value);
+  }
+
+  Future<void> setLiquidGlassHighQuality(bool value) async {
+    liquidGlassHighQuality = value;
+    appearanceRevision.value++;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kLiquidGlassHighQualityKey, value);
   }
 
   Future<void> saveProfile(ServerProfile profile, {bool selectAfterSave = true}) async {
@@ -546,6 +574,7 @@ class BridgeController extends ChangeNotifier {
   void dispose() {
     _reconnectTimer?.cancel();
     _cleanupSocketOnly();
+    appearanceRevision.dispose();
     super.dispose();
   }
 }

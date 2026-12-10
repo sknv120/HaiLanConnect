@@ -1,6 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../services/bridge_controller.dart';
+import '../theme/flclash_theme.dart';
+import '../widgets/elastic_motion.dart';
+import '../widgets/fl_controls.dart';
+import '../widgets/fl_navigation_dock.dart';
+import '../widgets/liquid_glass.dart';
 import 'console_page.dart';
 import 'dashboard_page.dart';
 import 'players_page.dart';
@@ -15,13 +20,61 @@ class HomeShell extends StatefulWidget {
   State<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends State<HomeShell> {
-  int _tabIndex = 0;
+class _HomeShellState extends State<HomeShell>
+    with SingleTickerProviderStateMixin {
+  static const _titles = ['仪表盘', '玩家与权限', '控制台', '配置'];
+  static const _destinations = [
+    FlDockDestination(
+      label: '仪表盘',
+      icon: Icons.space_dashboard_outlined,
+      selectedIcon: Icons.space_dashboard_rounded,
+    ),
+    FlDockDestination(
+      label: '管理',
+      icon: Icons.groups_outlined,
+      selectedIcon: Icons.groups_rounded,
+    ),
+    FlDockDestination(
+      label: '控制台',
+      icon: Icons.terminal_outlined,
+      selectedIcon: Icons.terminal_rounded,
+    ),
+    FlDockDestination(
+      label: '配置',
+      icon: Icons.tune_outlined,
+      selectedIcon: Icons.tune_rounded,
+    ),
+  ];
 
-  static const _titles = ['仪表盘', '玩家与权限经济', '实时控制台', '配置与外观'];
+  late final AnimationController _switchAnim;
+  final List<bool> _mountedTabs = [true, false, false, false];
+  int _tabIndex = 0;
+  int _prevIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _switchAnim = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 220),
+      value: 1.0,
+    );
+  }
+
+  @override
+  void dispose() {
+    _switchAnim.dispose();
+    super.dispose();
+  }
 
   void _switchTab(int index) {
-    setState(() => _tabIndex = index);
+    if (index == _tabIndex) return;
+    setState(() {
+      _prevIndex = _tabIndex;
+      _tabIndex = index;
+      _mountedTabs[index] = true;
+    });
+    _switchAnim.forward(from: 0.0);
     if (index == 1) {
       widget.controller.refreshPlayers(silent: true);
     }
@@ -29,171 +82,300 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final ctrl = widget.controller;
+    return ListenableBuilder(
+      listenable: widget.controller,
+      builder: (context, _) {
+        final scheme = Theme.of(context).colorScheme;
+        final ctrl = widget.controller;
+        final isWide = MediaQuery.sizeOf(context).width >= 720;
+        final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
 
-    final pages = [
-      DashboardPage(controller: ctrl, onSwitchTab: _switchTab),
-      PlayersPage(controller: ctrl),
-      ConsolePage(controller: ctrl),
-      ProfilesSettingsPage(controller: ctrl),
-    ];
+        final pages = [
+          DashboardPage(controller: ctrl, onSwitchTab: _switchTab),
+          PlayersPage(controller: ctrl),
+          ConsolePage(controller: ctrl),
+          ProfilesSettingsPage(controller: ctrl),
+        ];
 
-    final isWide = MediaQuery.of(context).size.width >= 720;
+        final statusButton = _buildLiveStatusButton(context, ctrl);
+        final refreshButton = FlGlassBarButton(
+          icon: Icons.refresh_rounded,
+          tooltip: '刷新数据',
+          onTap: () {
+            if (_tabIndex == 0) {
+              ctrl.refreshOverview();
+              ctrl.refreshPlayers(silent: true);
+            } else if (_tabIndex == 1) {
+              ctrl.refreshPlayers(silent: false);
+              ctrl.refreshEconomy(silent: true);
+              ctrl.refreshLuckPermsGroups(silent: true);
+            } else if (_tabIndex == 2) {
+              ctrl.reloadConsoleHistory();
+            } else {
+              ctrl.refreshOverview();
+            }
+          },
+        );
 
-    // Signature FlClash Dashboard floating action button (Connect / Disconnect toggle)
-    final Widget? fab = _tabIndex == 0 && ctrl.activeProfile != null
-        ? FloatingActionButton.extended(
-            onPressed: () => ctrl.toggleConnection(),
-            backgroundColor: ctrl.isActive ? scheme.errorContainer : scheme.primaryContainer,
-            foregroundColor: ctrl.isActive ? scheme.onErrorContainer : scheme.onPrimaryContainer,
-            icon: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 220),
-              child: Icon(
-                ctrl.isActive ? Icons.stop_rounded : Icons.play_arrow_rounded,
-                key: ValueKey<bool>(ctrl.isActive),
-              ),
-            ),
-            label: Text(
-              ctrl.isConnected
-                  ? '断开连接'
-                  : (ctrl.isActive ? '取消连接' : '连接服务器'),
-              style: const TextStyle(fontWeight: FontWeight.w700),
-            ),
-          )
-        : null;
+        // Kept-alive 4-slot cross-fade switcher (zero intermediate page flash on non-adjacent jumps,
+        // zero steady-state Opacity saveLayer over active BackdropFilter surfaces)
+        final Widget crossFadeBody = AnimatedBuilder(
+          animation: _switchAnim,
+          builder: (context, _) {
+            final t = Curves.easeInOut.transform(_switchAnim.value);
+            return Stack(
+              fit: StackFit.expand,
+              children: List.generate(pages.length, (i) {
+                if (!_mountedTabs[i]) return const SizedBox.shrink();
+                final isCurrent = i == _tabIndex;
+                final isLeaving =
+                    i == _prevIndex && _prevIndex != _tabIndex && _switchAnim.isAnimating;
+                final visible = isCurrent || isLeaving;
+                final double opacity = isCurrent
+                    ? (_prevIndex == _tabIndex ? 1.0 : t)
+                    : (isLeaving ? (1.0 - t) : 0.0);
 
-    if (isWide) {
-      return Scaffold(
-        floatingActionButton: fab,
-        body: SafeArea(
-          child: Row(
-            children: [
-              NavigationRail(
-                selectedIndex: _tabIndex,
-                onDestinationSelected: _switchTab,
-                leading: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  child: Container(
-                    width: 42,
-                    height: 42,
-                    decoration: BoxDecoration(
-                      color: scheme.primaryContainer,
-                      borderRadius: BorderRadius.circular(14),
+                return Offstage(
+                  offstage: !visible,
+                  child: IgnorePointer(
+                    ignoring: !isCurrent,
+                    child: Opacity(
+                      opacity: visible ? opacity.clamp(0.0, 1.0) : 0.0,
+                      child: TickerMode(
+                        enabled: isCurrent,
+                        child: pages[i],
+                      ),
                     ),
-                    child: Icon(Icons.view_in_ar_rounded, color: scheme.primary),
                   ),
-                ),
-                destinations: const [
-                  NavigationRailDestination(
-                    icon: Icon(Icons.space_dashboard_outlined),
-                    selectedIcon: Icon(Icons.space_dashboard_rounded),
-                    label: Text('仪表盘'),
+                );
+              }),
+            );
+          },
+        );
+
+        if (isWide) {
+          final chromeBg = scheme.brightness == Brightness.dark
+              ? scheme.surfaceContainerLow
+              : scheme.surfaceContainerHighest;
+
+          return Scaffold(
+            body: FlSurfaceScope(
+              level: FlSurfaceLevel.page,
+              child: Row(
+                children: [
+                  Container(
+                    width: 84,
+                    color: chromeBg,
+                    child: SafeArea(
+                      child: Column(
+                        children: [
+                          const SizedBox(height: 16),
+                          CookieBadge(
+                            active: ctrl.isConnected,
+                            icon: Icons.view_in_ar_rounded,
+                            size: 44,
+                          ),
+                          const SizedBox(height: 20),
+                          for (int i = 0; i < _destinations.length; i++)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 10),
+                              child: _SidebarNavItem(
+                                dest: _destinations[i],
+                                selected: _tabIndex == i,
+                                onTap: () => _switchTab(i),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
                   ),
-                  NavigationRailDestination(
-                    icon: Icon(Icons.groups_outlined),
-                    selectedIcon: Icon(Icons.groups_rounded),
-                    label: Text('管理'),
-                  ),
-                  NavigationRailDestination(
-                    icon: Icon(Icons.terminal_outlined),
-                    selectedIcon: Icon(Icons.terminal_rounded),
-                    label: Text('控制台'),
-                  ),
-                  NavigationRailDestination(
-                    icon: Icon(Icons.tune_outlined),
-                    selectedIcon: Icon(Icons.tune_rounded),
-                    label: Text('配置'),
+                  Container(width: 0.6, color: scheme.onSurface.withValues(alpha: 0.12)),
+                  Expanded(
+                    child: FlDockInsetScope(
+                      bottomInset: 24.0,
+                      child: Stack(
+                        children: [
+                          Positioned.fill(child: crossFadeBody),
+                          Positioned(
+                            top: 0,
+                            left: 0,
+                            right: 0,
+                            child: FlFloatingHeader(
+                              title: _titles[_tabIndex],
+                              actions: [
+                                if (statusButton != null) statusButton,
+                                refreshButton,
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ],
               ),
-              const VerticalDivider(width: 1),
-              Expanded(
-                child: Column(
-                  children: [
-                    AppBar(
-                      title: Text(_titles[_tabIndex]),
-                      actions: _buildAppBarActions(context),
-                    ),
-                    Expanded(
-                      child: IndexedStack(index: _tabIndex, children: pages),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    return Scaffold(
-      appBar: AppBar(
-        title: Row(
-          children: [
-            Container(
-              width: 30,
-              height: 30,
-              decoration: BoxDecoration(
-                color: scheme.primaryContainer,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(Icons.view_in_ar_rounded, size: 18, color: scheme.primary),
             ),
-            const SizedBox(width: 10),
-            Text(_titles[_tabIndex]),
-          ],
-        ),
-        actions: _buildAppBarActions(context),
-      ),
-      body: IndexedStack(index: _tabIndex, children: pages),
-      floatingActionButton: fab,
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _tabIndex,
-        onDestinationSelected: _switchTab,
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.space_dashboard_outlined),
-            selectedIcon: Icon(Icons.space_dashboard_rounded),
-            label: '仪表盘',
+          );
+        }
+
+        // Mobile: True scroll-under-glass layout with Floating Header + Floating Liquid Glass Pill Dock.
+        // resizeToAvoidBottomInset is false so the dock glides off-screen smoothly while IME opens
+        // and ConsolePage / PlayersPage lift cleanly using MediaQuery.viewInsetsOf(context).bottom.
+        return Scaffold(
+          resizeToAvoidBottomInset: false,
+          body: FlSurfaceScope(
+            level: FlSurfaceLevel.page,
+            child: FlDockInsetScope(
+              bottomInset: FlNavigationDock.bottomClearance(context),
+              child: Stack(
+                children: [
+                  // 1. Full-bleed scrolling pages running under BOTH floating top bar & bottom glass dock
+                  Positioned.fill(child: crossFadeBody),
+
+                  // 2. Floating transparent top header with 8-step vertical mist scrim + glass buttons
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: FlFloatingHeader(
+                      title: _titles[_tabIndex],
+                      actions: [
+                        if (statusButton != null) statusButton,
+                        if (_tabIndex != 3) refreshButton,
+                      ],
+                    ),
+                  ),
+
+                  // 3. Floating Liquid Glass Pill Dock (glides away cleanly while keyboard is visible)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: IgnorePointer(
+                      ignoring: keyboardOpen,
+                      child: AnimatedSlide(
+                        offset: keyboardOpen ? const Offset(0, 1.4) : Offset.zero,
+                        duration: const Duration(milliseconds: 220),
+                        curve: Curves.easeOutCubic,
+                        child: AnimatedOpacity(
+                          opacity: keyboardOpen ? 0.0 : 1.0,
+                          duration: const Duration(milliseconds: 180),
+                          curve: Curves.easeOut,
+                          child: FlNavigationDock(
+                            destinations: _destinations,
+                            selectedIndex: _tabIndex,
+                            onSelected: _switchTab,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
-          NavigationDestination(
-            icon: Icon(Icons.groups_outlined),
-            selectedIcon: Icon(Icons.groups_rounded),
-            label: '管理',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.terminal_outlined),
-            selectedIcon: Icon(Icons.terminal_rounded),
-            label: '控制台',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.tune_outlined),
-            selectedIcon: Icon(Icons.tune_rounded),
-            label: '配置',
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 
-  List<Widget> _buildAppBarActions(BuildContext context) {
-    final ctrl = widget.controller;
-    return [
-      if (_tabIndex != 0 && ctrl.activeProfile != null)
-        IconButton(
-          tooltip: ctrl.isActive ? '断开连接' : '连接服务器',
-          onPressed: () => ctrl.toggleConnection(),
-          icon: Icon(
-            ctrl.isConnected
-                ? Icons.cloud_done_rounded
-                : (ctrl.isActive ? Icons.sync_rounded : Icons.cloud_off_rounded),
-            color: ctrl.isConnected
-                ? const Color(0xFF10B981)
-                : Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
+  /// FlClash `LiveStatusButton`: floating tinted liquid glass pill in the top bar
+  /// showing live connection state / latency and toggling connection with elastic bounce.
+  Widget? _buildLiveStatusButton(BuildContext context, BridgeController ctrl) {
+    if (ctrl.activeProfile == null) return null;
+    final scheme = Theme.of(context).colorScheme;
+    final status = context.flStatus;
+
+    final (IconData icon, String label, Color? tint, Color fg) =
+        switch (ctrl.connectionState) {
+      BridgeConnectionState.connected => (
+          Icons.stop_rounded,
+          ctrl.wsLatencyMs != null ? '${ctrl.wsLatencyMs}ms' : '已连接',
+          status.okContainer,
+          status.onOkContainer,
         ),
-      const SizedBox(width: 4),
-    ];
+      BridgeConnectionState.connecting => (
+          Icons.sync_rounded,
+          '连接中',
+          scheme.primaryContainer,
+          scheme.onPrimaryContainer,
+        ),
+      BridgeConnectionState.reconnecting => (
+          Icons.sync_problem_rounded,
+          '重连中',
+          status.warnContainer,
+          status.onWarnContainer,
+        ),
+      BridgeConnectionState.error => (
+          Icons.play_arrow_rounded,
+          '重试',
+          scheme.errorContainer,
+          scheme.onErrorContainer,
+        ),
+      BridgeConnectionState.disconnected => (
+          Icons.play_arrow_rounded,
+          '连接',
+          null,
+          scheme.primary,
+        ),
+    };
+
+    return FlGlassBarButton(
+      icon: icon,
+      label: label,
+      tooltip: ctrl.isActive ? '断开服务器连接' : '连接服务器',
+      tintColor: tint,
+      foregroundColor: fg,
+      onTap: () => ctrl.toggleConnection(),
+    );
+  }
+}
+
+class _SidebarNavItem extends StatelessWidget {
+  final FlDockDestination dest;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _SidebarNavItem({
+    required this.dest,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return ElasticPress(
+      onTap: onTap,
+      maxScaleBoost: 0.08,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        decoration: ShapeDecoration(
+          color: selected
+              ? scheme.onSurface.withValues(alpha: 0.08)
+              : Colors.transparent,
+          shape: FlShape.all(14),
+        ),
+        child: Column(
+          children: [
+            Icon(
+              selected ? dest.selectedIcon : dest.icon,
+              size: 22,
+              color: selected ? scheme.primary : scheme.onSurfaceVariant,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              dest.label,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: selected ? scheme.primary : scheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

@@ -2,7 +2,11 @@ import 'package:flutter/material.dart';
 
 import '../models/system_metrics.dart';
 import '../services/bridge_controller.dart';
+import '../theme/flclash_theme.dart';
+import '../widgets/elastic_motion.dart';
 import '../widgets/fl_card.dart';
+import '../widgets/fl_controls.dart';
+import '../widgets/fl_navigation_dock.dart';
 import '../widgets/metric_line_chart.dart';
 
 class DashboardPage extends StatelessWidget {
@@ -17,263 +21,298 @@ class DashboardPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
+    final scheme = Theme.of(context).colorScheme;
+    final status = context.flStatus;
     final profile = controller.activeProfile;
     final overview = controller.overview;
 
+    final topPad = FlFloatingHeader.topClearance(context);
+    final bottomPad = FlDockInsetScope.of(context);
+
     return RefreshIndicator(
+      edgeOffset: topPad,
       onRefresh: () async {
         await controller.refreshOverview();
         await controller.refreshPlayers(silent: true);
       },
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+        physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+        padding: EdgeInsets.fromLTRB(16, topPad + 4, 16, bottomPad + 16),
         children: [
-          // 1. Active server hero banner (FlClash profile/status style)
-          _buildHeroCard(context, profile != null),
+          // 1. Hero Server Connection Card (borderless 34dp superellipse + CookieBadge)
+          _buildHeroCard(context),
 
           if (profile == null) ...[
             const SizedBox(height: 14),
-            FlCard(
-              title: '开始使用 LianJie',
+            FlDashboardCard(
+              title: '快速开始',
               icon: Icons.rocket_launch_outlined,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '还没有配置任何 Paper 服务器节点。将 LianJieBridge 插件放入服务端 plugins 目录并启动后，运行 /lianjie uri 获取一键导入链接，然后在“配置”页添加即可。',
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                      height: 1.5,
-                    ),
+                    '将 LianJieBridge 插件放入 Paper 1.21.x 服务端的 plugins 目录启动后，在控制台输入 /lianjie uri 获取一键导入链接，然后在“配置”页添加节点即可实时监控与管理。',
+                    style: FlText.subheadline(context, color: scheme.onSurfaceVariant)
+                        .copyWith(height: 1.55),
                   ),
-                  const SizedBox(height: 14),
-                  FilledButton.icon(
-                    onPressed: () => onSwitchTab(3),
-                    icon: const Icon(Icons.add_link_rounded),
-                    label: const Text('前往配置服务器节点'),
+                  const SizedBox(height: 16),
+                  ElasticPress(
+                    onTap: () => onSwitchTab(3),
+                    child: Container(
+                      height: 44,
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      decoration: ShapeDecoration(
+                        color: scheme.primary,
+                        shape: FlShape.full,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.add_link_rounded, size: 19, color: scheme.onPrimary),
+                          const SizedBox(width: 8),
+                          Text(
+                            '前往配置节点',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: scheme.onPrimary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ],
               ),
             ),
           ] else ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
 
-            // 2. 2-Column Bento Stats Grid (Uptime / VPS Uptime / TPS / Players)
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final wide = constraints.maxWidth >= 600;
-                final cols = wide ? 4 : 2;
-                final spacing = 12.0;
-                final itemWidth = (constraints.maxWidth - spacing * (cols - 1)) / cols;
-
-                final tps = overview?.server.tps1m ?? 0.0;
-                final tpsColor = tps >= 19.0
-                    ? const Color(0xFF10B981)
-                    : (tps >= 16.0 ? const Color(0xFFF59E0B) : scheme.error);
-
-                return Wrap(
-                  spacing: spacing,
-                  runSpacing: spacing,
-                  children: [
-                    SizedBox(
-                      width: itemWidth,
-                      child: _BentoMetricTile(
-                        title: '服务器运行时间',
-                        icon: Icons.timer_outlined,
-                        value: overview != null
-                            ? formatDurationZh(overview.server.uptimeMs)
-                            : '--',
-                        subtitle: overview != null
-                            ? 'Java ${overview.jvm.javaVersion} · ${overview.jvm.threadCount} 线程'
-                            : '等待数据...',
-                        accent: scheme.primary,
-                      ),
-                    ),
-                    SizedBox(
-                      width: itemWidth,
-                      child: _BentoMetricTile(
-                        title: 'VPS 运行时间',
-                        icon: Icons.dns_outlined,
-                        value: overview != null
-                            ? formatDurationZh(overview.vps.vpsUptimeMs)
-                            : '--',
-                        subtitle: overview != null
-                            ? '${overview.vps.hostname} (${overview.vps.osArch})'
-                            : '宿主机状态',
-                        accent: scheme.tertiary,
-                      ),
-                    ),
-                    SizedBox(
-                      width: itemWidth,
-                      child: _BentoMetricTile(
-                        title: 'TPS / MSPT',
-                        icon: Icons.speed_rounded,
-                        value: overview != null
-                            ? '${overview.server.tps1m.toStringAsFixed(2)} TPS'
-                            : '--',
-                        subtitle: overview != null
-                            ? 'MSPT ${overview.server.mspt.toStringAsFixed(1)}ms · 5m ${overview.server.tps5m.toStringAsFixed(1)}'
-                            : 'Paper Tick',
-                        accent: overview != null ? tpsColor : scheme.primary,
-                      ),
-                    ),
-                    SizedBox(
-                      width: itemWidth,
-                      child: _BentoMetricTile(
-                        title: '在线玩家',
-                        icon: Icons.groups_2_outlined,
-                        value: overview != null
-                            ? '${overview.server.onlinePlayers} / ${overview.server.maxPlayers}'
-                            : '--',
-                        subtitle: overview != null
-                            ? '${overview.server.worldsCount} 世界 · ${overview.server.loadedChunks} 区块 · ${overview.server.totalEntities} 实体'
-                            : '点击管理玩家',
-                        accent: const Color(0xFF2B7FFF),
-                        onTap: () => onSwitchTab(1),
-                      ),
-                    ),
-                  ],
-                );
-              },
-            ),
-
-            const SizedBox(height: 12),
-
-            // 3. VPS CPU Live Sparkline Card (FlClash Traffic Graph Style)
-            FlCard(
-              title: 'VPS 处理器负载 (CPU)',
+            // 2. VPS CPU Live Telemetry Card (FlClash NetworkSpeed Dual-Block Sparkline Pattern)
+            FlDashboardCard(
+              title: 'VPS 处理器负载',
               icon: Icons.memory_rounded,
               trailing: overview != null
                   ? FlStatusPill(
-                      label: '${overview.vps.cpuCores} 核',
-                      color: scheme.primary,
+                      label: '${overview.vps.cpuCores} 核 · Load ${overview.vps.loadAvg1m.toStringAsFixed(2)}',
+                      tone: FlPillTone.idle,
+                    )
+                  : null,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _SparklineMetricTile(
+                      label: 'VPS 总 CPU',
+                      value: overview != null
+                          ? overview.vps.systemCpuPercent.toStringAsFixed(1)
+                          : '--',
+                      unit: '%',
+                      values: controller.metricHistory.map((e) => e.systemCpu).toList(),
+                      seriesColor: scheme.primary,
+                      subtitle: overview != null
+                          ? '5m ${overview.vps.loadAvg5m.toStringAsFixed(2)} · 15m ${overview.vps.loadAvg15m.toStringAsFixed(2)}'
+                          : '宿主机总占用',
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _SparklineMetricTile(
+                      label: 'MC 进程 CPU',
+                      value: overview != null
+                          ? overview.vps.processCpuPercent.toStringAsFixed(1)
+                          : '--',
+                      unit: '%',
+                      values: controller.metricHistory.map((e) => e.processCpu).toList(),
+                      seriesColor: status.series2,
+                      subtitle: overview != null
+                          ? 'Java ${overview.jvm.javaVersion} · ${overview.jvm.threadCount} 线程'
+                          : 'Paper JVM 进程',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 14),
+
+            // 3. VPS Physical RAM + JVM Heap Telemetry Card
+            FlDashboardCard(
+              title: '内存监控',
+              icon: Icons.storage_rounded,
+              trailing: overview != null
+                  ? FlStatusPill(
+                      label: '${overview.vps.memoryUsagePercent.toStringAsFixed(1)}%',
+                      tone: overview.vps.memoryUsagePercent > 85
+                          ? FlPillTone.error
+                          : (overview.vps.memoryUsagePercent > 70
+                              ? FlPillTone.warn
+                              : FlPillTone.idle),
                     )
                   : null,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
-                    crossAxisAlignment: CrossAxisAlignment.baseline,
-                    textBaseline: TextBaseline.alphabetic,
                     children: [
-                      Text(
-                        overview != null
-                            ? '${overview.vps.systemCpuPercent.toStringAsFixed(1)}%'
-                            : '--%',
-                        style: theme.textTheme.headlineMedium?.copyWith(
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.5,
+                      Expanded(
+                        child: _SparklineMetricTile(
+                          label: 'VPS 物理内存',
+                          value: overview != null
+                              ? overview.vps.memoryUsagePercent.toStringAsFixed(1)
+                              : '--',
+                          unit: '%',
+                          values: controller.metricHistory
+                              .map((e) => e.vpsRamPercent)
+                              .toList(),
+                          seriesColor: scheme.primary,
+                          subtitle: overview != null
+                              ? '${formatBytes(overview.vps.usedMemoryBytes)} / ${formatBytes(overview.vps.totalMemoryBytes)}'
+                              : '宿主机 RAM',
                         ),
                       ),
                       const SizedBox(width: 10),
-                      if (overview != null)
-                        Expanded(
-                          child: Text(
-                            'MC 进程 ${overview.vps.processCpuPercent.toStringAsFixed(1)}% · Load ${overview.vps.loadAvg1m.toStringAsFixed(2)} / ${overview.vps.loadAvg5m.toStringAsFixed(2)} / ${overview.vps.loadAvg15m.toStringAsFixed(2)}',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: scheme.onSurfaceVariant,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                      Expanded(
+                        child: _SparklineMetricTile(
+                          label: 'JVM 堆内存',
+                          value: overview != null
+                              ? overview.jvm.heapUsagePercent.toStringAsFixed(1)
+                              : '--',
+                          unit: '%',
+                          values: controller.metricHistory
+                              .map((e) => e.jvmHeapPercent)
+                              .toList(),
+                          seriesColor: status.series2,
+                          subtitle: overview != null
+                              ? '${formatBytes(overview.jvm.heapUsedBytes)} / ${formatBytes(overview.jvm.heapMaxBytes)}'
+                              : '服务端堆内存',
                         ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  MetricLineChart(
-                    minY: 0,
-                    maxY: 100,
-                    unitSuffix: '%',
-                    series: [
-                      ChartSeries(
-                        label: 'VPS 总 CPU',
-                        values: controller.metricHistory.map((e) => e.systemCpu).toList(),
-                        color: scheme.primary,
-                      ),
-                      ChartSeries(
-                        label: 'MC 进程 CPU',
-                        values: controller.metricHistory.map((e) => e.processCpu).toList(),
-                        color: const Color(0xFF10B981),
-                        fillArea: false,
                       ),
                     ],
                   ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 12),
-
-            // 4. VPS RAM + JVM Heap Live Card
-            FlCard(
-              title: '内存监控 (VPS 物理内存 & JVM 堆)',
-              icon: Icons.storage_rounded,
-              trailing: overview != null
-                  ? FlStatusPill(
-                      label: '${overview.vps.memoryUsagePercent.toStringAsFixed(1)}%',
-                      color: overview.vps.memoryUsagePercent > 85
-                          ? scheme.error
-                          : scheme.secondary,
-                    )
-                  : null,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
                   if (overview != null) ...[
-                    _MemoryProgressRow(
-                      label: 'VPS 物理内存',
-                      usedText: formatBytes(overview.vps.usedMemoryBytes),
-                      totalText: formatBytes(overview.vps.totalMemoryBytes),
+                    const SizedBox(height: 12),
+                    _AnimatedMetricBar(
+                      label: '物理内存已用',
+                      trailing:
+                          '${formatBytes(overview.vps.usedMemoryBytes)} / ${formatBytes(overview.vps.totalMemoryBytes)}',
                       ratio: (overview.vps.memoryUsagePercent / 100.0).clamp(0.0, 1.0),
                       color: scheme.primary,
                     ),
                     const SizedBox(height: 10),
-                    _MemoryProgressRow(
-                      label: 'JVM 堆内存',
-                      usedText: formatBytes(overview.jvm.heapUsedBytes),
-                      totalText: formatBytes(overview.jvm.heapMaxBytes),
+                    _AnimatedMetricBar(
+                      label: 'JVM 堆占用',
+                      trailing:
+                          '${formatBytes(overview.jvm.heapUsedBytes)} / ${formatBytes(overview.jvm.heapMaxBytes)}',
                       ratio: (overview.jvm.heapUsagePercent / 100.0).clamp(0.0, 1.0),
-                      color: const Color(0xFFF59E0B),
+                      color: status.series2,
                     ),
                     if (overview.vps.swapTotalBytes > 0) ...[
                       const SizedBox(height: 8),
                       Text(
-                        'Swap 交换分区: ${formatBytes(overview.vps.swapUsedBytes)} / ${formatBytes(overview.vps.swapTotalBytes)}',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
+                        'Swap 交换区: ${formatBytes(overview.vps.swapUsedBytes)} / ${formatBytes(overview.vps.swapTotalBytes)}',
+                        style: FlText.caption(context),
                       ),
                     ],
-                    const SizedBox(height: 14),
                   ],
-                  MetricLineChart(
-                    minY: 0,
-                    maxY: 100,
-                    unitSuffix: '%',
-                    series: [
-                      ChartSeries(
-                        label: 'VPS 内存',
-                        values: controller.metricHistory.map((e) => e.vpsRamPercent).toList(),
-                        color: scheme.primary,
-                      ),
-                      ChartSeries(
-                        label: 'JVM 堆',
-                        values: controller.metricHistory.map((e) => e.jvmHeapPercent).toList(),
-                        color: const Color(0xFFF59E0B),
-                        fillArea: false,
-                      ),
-                    ],
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 14),
+
+            // 4. Cohesive 2x2 Bento Card (Server Uptime / VPS Uptime / TPS / Players)
+            FlDashboardCard(
+              title: '运行概览',
+              icon: Icons.insights_rounded,
+              child: Column(
+                children: [
+                  IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          child: _CompactBentoBlock(
+                            label: '服务器运行时间',
+                            icon: Icons.timer_outlined,
+                            value: overview != null
+                                ? formatDurationZh(overview.server.uptimeMs)
+                                : '--',
+                            subtitle: overview != null
+                                ? '端口 ${overview.server.port}'
+                                : '本次开服时长',
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _CompactBentoBlock(
+                            label: 'VPS 运行时间',
+                            icon: Icons.dns_outlined,
+                            value: overview != null
+                                ? formatDurationZh(overview.vps.vpsUptimeMs)
+                                : '--',
+                            subtitle: overview != null
+                                ? '${overview.vps.hostname} · ${overview.vps.osArch}'
+                                : '宿主机在线',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          child: _CompactBentoBlock(
+                            label: 'TPS / MSPT',
+                            icon: Icons.speed_rounded,
+                            value: overview != null
+                                ? overview.server.tps1m.toStringAsFixed(2)
+                                : '--',
+                            unit: overview != null ? 'TPS' : null,
+                            pill: overview != null
+                                ? FlStatusPill(
+                                    label: '${overview.server.mspt.toStringAsFixed(1)}ms',
+                                    tone: overview.server.tps1m >= 19.0
+                                        ? FlPillTone.ok
+                                        : (overview.server.tps1m >= 16.0
+                                            ? FlPillTone.warn
+                                            : FlPillTone.error),
+                                  )
+                                : null,
+                            subtitle: overview != null
+                                ? '5m ${overview.server.tps5m.toStringAsFixed(1)} · 15m ${overview.server.tps15m.toStringAsFixed(1)}'
+                                : 'Paper Tick 稳定度',
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _CompactBentoBlock(
+                            label: '在线玩家',
+                            icon: Icons.groups_2_outlined,
+                            value: overview != null
+                                ? '${overview.server.onlinePlayers}'
+                                : '--',
+                            unit: overview != null ? '/ ${overview.server.maxPlayers}' : null,
+                            subtitle: overview != null
+                                ? '${overview.server.worldsCount} 世界 · ${overview.server.loadedChunks} 区块 · ${overview.server.totalEntities} 实体'
+                                : '点击进入玩家管理',
+                            onTap: () => onSwitchTab(1),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
             ),
 
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
 
             // 5. Integrations & Quick Actions Card
-            FlCard(
-              title: '插件联动与快捷操作',
+            FlDashboardCard(
+              title: '联动与快捷控制',
               icon: Icons.extension_outlined,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -287,40 +326,60 @@ class DashboardPage extends StatelessWidget {
                             ? 'Vault · ${overview!.integrations.economyProvider}'
                             : 'Vault 经济未接入',
                         icon: Icons.account_balance_wallet_outlined,
-                        color: overview?.integrations.vaultAvailable == true
-                            ? const Color(0xFF10B981)
-                            : scheme.outline,
+                        tone: overview?.integrations.vaultAvailable == true
+                            ? FlPillTone.ok
+                            : FlPillTone.idle,
                       ),
                       FlStatusPill(
                         label: overview?.integrations.luckPermsAvailable == true
-                            ? 'LuckPerms 已连接'
+                            ? 'LuckPerms 已联动'
                             : 'LuckPerms 未安装',
                         icon: Icons.verified_user_outlined,
-                        color: overview?.integrations.luckPermsAvailable == true
-                            ? scheme.primary
-                            : scheme.outline,
+                        tone: overview?.integrations.luckPermsAvailable == true
+                            ? FlPillTone.primary
+                            : FlPillTone.idle,
                       ),
                     ],
                   ),
                   const SizedBox(height: 14),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
+                  Row(
                     children: [
-                      FilledButton.tonalIcon(
-                        onPressed: () => _openBroadcastDialog(context),
-                        icon: const Icon(Icons.campaign_outlined, size: 18),
-                        label: const Text('全服公告'),
+                      Expanded(
+                        child: FlDashboardBlock(
+                          elastic: true,
+                          onTap: () => _openBroadcastDialog(context),
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(Icons.campaign_outlined, size: 19, color: scheme.primary),
+                              const SizedBox(width: 8),
+                              Text(
+                                '发送全服公告',
+                                style: FlText.subheadline(context, emphasized: true),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
-                      FilledButton.tonalIcon(
-                        onPressed: () => onSwitchTab(2),
-                        icon: const Icon(Icons.terminal_rounded, size: 18),
-                        label: const Text('实时控制台'),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: () => controller.refreshOverview(),
-                        icon: const Icon(Icons.refresh_rounded, size: 18),
-                        label: const Text('刷新指标'),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: FlDashboardBlock(
+                          elastic: true,
+                          onTap: () => onSwitchTab(2),
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(Icons.terminal_rounded, size: 19, color: scheme.onSurface),
+                              const SizedBox(width: 8),
+                              Text(
+                                '进入控制台',
+                                style: FlText.subheadline(context, emphasized: true),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ],
                   ),
@@ -333,41 +392,33 @@ class DashboardPage extends StatelessWidget {
     );
   }
 
-  Widget _buildHeroCard(BuildContext context, bool hasProfile) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
+  Widget _buildHeroCard(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     final profile = controller.activeProfile;
     final overview = controller.overview;
 
-    final (statusLabel, statusColor, pulsing) = switch (controller.connectionState) {
+    final (String label, FlPillTone tone, bool pulse) =
+        switch (controller.connectionState) {
       BridgeConnectionState.connected => (
           controller.wsLatencyMs != null ? '已连接 · ${controller.wsLatencyMs}ms' : '已连接',
-          const Color(0xFF10B981),
+          FlPillTone.ok,
           true,
         ),
-      BridgeConnectionState.connecting => ('连接中...', const Color(0xFF2B7FFF), true),
-      BridgeConnectionState.reconnecting => ('重连中...', const Color(0xFFF59E0B), true),
-      BridgeConnectionState.error => ('连接失败', scheme.error, false),
-      BridgeConnectionState.disconnected => ('未连接', scheme.outline, false),
+      BridgeConnectionState.connecting => ('连接中', FlPillTone.primary, true),
+      BridgeConnectionState.reconnecting => ('重连中', FlPillTone.warn, true),
+      BridgeConnectionState.error => ('连接异常', FlPillTone.error, false),
+      BridgeConnectionState.disconnected => ('未连接', FlPillTone.idle, false),
     };
 
-    return FlCard(
-      highlighted: controller.isConnected,
+    return FlDashboardCard(
       onTap: () => onSwitchTab(3),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
       child: Row(
         children: [
-          Container(
-            width: 46,
-            height: 46,
-            decoration: BoxDecoration(
-              color: statusColor.withValues(alpha: 0.16),
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Icon(
-              controller.isConnected ? Icons.hub_rounded : Icons.hub_outlined,
-              color: statusColor,
-              size: 24,
-            ),
+          CookieBadge(
+            active: controller.isConnected,
+            icon: Icons.view_in_ar_rounded,
+            size: 46,
           ),
           const SizedBox(width: 14),
           Expanded(
@@ -378,38 +429,30 @@ class DashboardPage extends StatelessWidget {
                   children: [
                     Flexible(
                       child: Text(
-                        hasProfile
+                        profile != null
                             ? (overview?.server.name.isNotEmpty == true
                                 ? overview!.server.name
-                                : profile!.name)
+                                : profile.name)
                             : '未选择服务器',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w800,
-                        ),
+                        style: FlText.title2(context),
                       ),
                     ),
                     const SizedBox(width: 8),
-                    FlStatusPill(
-                      label: statusLabel,
-                      color: statusColor,
-                      pulsingDot: pulsing,
-                    ),
+                    FlStatusPill(label: label, tone: tone, pulsingDot: pulse),
                   ],
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  hasProfile
+                  profile != null
                       ? (overview != null
-                          ? '${profile!.endpointLabel} · ${overview.server.bukkitVersion}'
-                          : (controller.lastError ?? profile!.endpointLabel))
-                      : '点击配置 Paper 服务器节点',
+                          ? '${profile.endpointLabel} · ${overview.server.bukkitVersion}'
+                          : (controller.lastError ?? profile.endpointLabel))
+                      : '点击前往配置 Paper 节点',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
+                  style: FlText.footnote(context),
                 ),
               ],
             ),
@@ -462,69 +505,198 @@ class DashboardPage extends StatelessWidget {
   }
 }
 
-class _BentoMetricTile extends StatelessWidget {
-  final String title;
+/// FlClash `NetworkSpeedCard` inner block: large tabular figure perched over
+/// a tranquil full-bleed Gaussian-smoothed live sparkline.
+class _SparklineMetricTile extends StatelessWidget {
+  final String label;
+  final String value;
+  final String unit;
+  final String subtitle;
+  final List<double> values;
+  final Color seriesColor;
+
+  const _SparklineMetricTile({
+    required this.label,
+    required this.value,
+    required this.unit,
+    required this.subtitle,
+    required this.values,
+    required this.seriesColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return FlDashboardBlock(
+      padding: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: SizedBox(
+        height: 132,
+        child: Stack(
+          children: [
+            // Full-bleed live tranquil sparkline hugging the bottom half
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: MetricLineChart(
+                height: 62,
+                minY: 0,
+                maxY: 100,
+                strokeWidth: 2.0,
+                fillAlpha: 0.16,
+                bleed: true,
+                series: [
+                  ChartSeries(
+                    label: label,
+                    values: values,
+                    color: seriesColor,
+                  ),
+                ],
+              ),
+            ),
+            // Foreground typography
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 13, 14, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          color: seriesColor,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: FlText.caption(context, emphasized: true),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.baseline,
+                      textBaseline: TextBaseline.alphabetic,
+                      children: [
+                        Text(value, style: FlText.title1(context)),
+                        const SizedBox(width: 3),
+                        Text(
+                          unit,
+                          style: FlText.subheadline(
+                            context,
+                            emphasized: true,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Spacer(),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: FlText.caption(context),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CompactBentoBlock extends StatelessWidget {
+  final String label;
   final IconData icon;
   final String value;
+  final String? unit;
+  final Widget? pill;
   final String subtitle;
-  final Color accent;
   final VoidCallback? onTap;
 
-  const _BentoMetricTile({
-    required this.title,
+  const _CompactBentoBlock({
+    required this.label,
     required this.icon,
     required this.value,
     required this.subtitle,
-    required this.accent,
+    this.unit,
+    this.pill,
     this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    return FlCard(
-      padding: const EdgeInsets.all(14),
+    final scheme = Theme.of(context).colorScheme;
+    return FlDashboardBlock(
+      elastic: onTap != null,
       onTap: onTap,
+      padding: const EdgeInsets.all(14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(icon, size: 16, color: accent),
+              Icon(icon, size: 15, color: scheme.onSurfaceVariant),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  title,
+                  label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w600,
-                  ),
+                  style: FlText.caption(context, emphasized: true),
                 ),
               ),
+              if (onTap != null)
+                Icon(Icons.chevron_right_rounded, size: 16, color: scheme.onSurfaceVariant),
             ],
           ),
-          const SizedBox(height: 10),
-          Text(
-            value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.3,
-            ),
+          const SizedBox(height: 8),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Flexible(
+                child: Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: FlText.title2(context),
+                ),
+              ),
+              if (unit != null) ...[
+                const SizedBox(width: 4),
+                Text(
+                  unit!,
+                  style: FlText.footnote(context, emphasized: true),
+                ),
+              ],
+            ],
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 6),
+          if (pill != null) ...[
+            pill!,
+            const SizedBox(height: 4),
+          ],
           Text(
             subtitle,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.bodySmall?.copyWith(
-              fontSize: 11.5,
-              color: scheme.onSurfaceVariant,
-            ),
+            style: FlText.caption(context),
           ),
         ],
       ),
@@ -532,49 +704,58 @@ class _BentoMetricTile extends StatelessWidget {
   }
 }
 
-class _MemoryProgressRow extends StatelessWidget {
+class _AnimatedMetricBar extends StatelessWidget {
   final String label;
-  final String usedText;
-  final String totalText;
+  final String trailing;
   final double ratio;
   final Color color;
 
-  const _MemoryProgressRow({
+  const _AnimatedMetricBar({
     required this.label,
-    required this.usedText,
-    required this.totalText,
+    required this.trailing,
     required this.ratio,
     required this.color,
   });
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final trackColor = FlSurfaceLevel.inset.colorOf(Theme.of(context).colorScheme);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
-            Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+            Text(label, style: FlText.caption(context, emphasized: true)),
             const Spacer(),
-            Text(
-              '$usedText / $totalText',
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
+            Text(trailing, style: FlText.caption(context)),
           ],
         ),
         const SizedBox(height: 6),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(999),
-          child: LinearProgressIndicator(
-            value: ratio,
-            minHeight: 7,
-            backgroundColor: scheme.surfaceContainerHighest,
-            valueColor: AlwaysStoppedAnimation<Color>(color),
+        ClipRSuperellipse(
+          borderRadius: BorderRadius.circular(FlCorner.full),
+          child: SizedBox(
+            height: 7,
+            width: double.infinity,
+            child: ColoredBox(
+              color: trackColor,
+              child: TweenAnimationBuilder<double>(
+                tween: Tween<double>(end: ratio.clamp(0.0, 1.0)),
+                duration: const Duration(milliseconds: 380),
+                curve: Curves.easeOutCubic,
+                builder: (context, value, _) {
+                  return FractionallySizedBox(
+                    alignment: Alignment.centerLeft,
+                    widthFactor: value,
+                    child: DecoratedBox(
+                      decoration: ShapeDecoration(
+                        color: color,
+                        shape: FlShape.full,
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
           ),
         ),
       ],

@@ -4,7 +4,9 @@ import 'package:flutter/services.dart';
 import '../models/luckperms_models.dart';
 import '../models/player_models.dart';
 import '../services/bridge_controller.dart';
+import '../theme/flclash_theme.dart';
 import 'fl_card.dart';
+import 'fl_controls.dart';
 
 class PlayerDetailSheet extends StatefulWidget {
   final BridgeController controller;
@@ -334,12 +336,20 @@ class _PlayerDetailSheetState extends State<PlayerDetailSheet> {
                   hintText: '例如 essentials.fly',
                 ),
               ),
-              const SizedBox(height: 10),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(allow ? '授予权限 (true)' : '拒绝权限 (false)'),
-                value: allow,
-                onChanged: (v) => setInner(() => allow = v),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      allow ? '授予权限 (true)' : '拒绝权限 (false)',
+                      style: FlText.subheadline(ctx, emphasized: true),
+                    ),
+                  ),
+                  FlSwitch(
+                    value: allow,
+                    onChanged: (v) => setInner(() => allow = v),
+                  ),
+                ],
               ),
             ],
           ),
@@ -530,21 +540,23 @@ class _PlayerDetailSheetState extends State<PlayerDetailSheet> {
       builder: (ctx, scrollCtrl) {
         return ListView(
           controller: scrollCtrl,
+          physics: const BouncingScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
           children: [
             // Header
             Row(
               children: [
-                CircleAvatar(
-                  radius: 24,
-                  backgroundColor: scheme.primaryContainer,
+                Container(
+                  width: 46,
+                  height: 46,
+                  alignment: Alignment.center,
+                  decoration: ShapeDecoration(
+                    color: scheme.primaryContainer,
+                    shape: FlShape.all(16),
+                  ),
                   child: Text(
                     _player.name.isNotEmpty ? _player.name[0].toUpperCase() : '?',
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w800,
-                      color: scheme.onPrimaryContainer,
-                    ),
+                    style: FlText.title2(context, color: scheme.onPrimaryContainer),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -566,14 +578,14 @@ class _PlayerDetailSheetState extends State<PlayerDetailSheet> {
                           const SizedBox(width: 8),
                           FlStatusPill(
                             label: _player.online ? '在线' : '离线',
-                            color: _player.online ? const Color(0xFF10B981) : scheme.outline,
+                            tone: _player.online ? FlPillTone.ok : FlPillTone.idle,
                             pulsingDot: _player.online,
                           ),
                           if (_player.op) ...[
                             const SizedBox(width: 6),
                             const FlStatusPill(
                               label: 'OP',
-                              color: Color(0xFFF59E0B),
+                              tone: FlPillTone.warn,
                             ),
                           ],
                         ],
@@ -612,12 +624,12 @@ class _PlayerDetailSheetState extends State<PlayerDetailSheet> {
                   spacing: 14,
                   runSpacing: 8,
                   children: [
-                    _miniMetric(Icons.favorite, '${_player.health.toStringAsFixed(1)}/${_player.maxHealth.toStringAsFixed(0)}', Colors.redAccent),
-                    _miniMetric(Icons.restaurant, '${_player.foodLevel}/20', Colors.orange),
-                    _miniMetric(Icons.network_ping, '${_player.ping} ms', const Color(0xFF10B981)),
-                    _miniMetric(Icons.public, '${_player.world} (${_player.x.toInt()}, ${_player.y.toInt()}, ${_player.z.toInt()})', scheme.primary),
+                    _miniMetric(Icons.favorite_outline_rounded, '${_player.health.toStringAsFixed(1)}/${_player.maxHealth.toStringAsFixed(0)}', scheme.onSurfaceVariant),
+                    _miniMetric(Icons.restaurant_outlined, '${_player.foodLevel}/20', scheme.onSurfaceVariant),
+                    _miniMetric(Icons.network_ping_rounded, '${_player.ping} ms', context.flStatus.ok),
+                    _miniMetric(Icons.public_rounded, '${_player.world} (${_player.x.toInt()}, ${_player.y.toInt()}, ${_player.z.toInt()})', scheme.onSurfaceVariant),
                     if (_player.ip.isNotEmpty)
-                      _miniMetric(Icons.lan_outlined, _player.ip, scheme.secondary),
+                      _miniMetric(Icons.lan_outlined, _player.ip, scheme.onSurfaceVariant),
                   ],
                 ),
               ),
@@ -632,7 +644,7 @@ class _PlayerDetailSheetState extends State<PlayerDetailSheet> {
                 label: vaultOk
                     ? (widget.controller.overview?.integrations.economyProvider ?? 'Vault')
                     : '未接入',
-                color: vaultOk ? const Color(0xFF10B981) : scheme.outline,
+                tone: vaultOk ? FlPillTone.ok : FlPillTone.idle,
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -643,10 +655,7 @@ class _PlayerDetailSheetState extends State<PlayerDetailSheet> {
                             ? _player.balanceFormatted
                             : _player.balance!.toStringAsFixed(2))
                         : '服务端未启用 Vault 经济插件',
-                    style: theme.textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      color: scheme.primary,
-                    ),
+                    style: FlText.title1(context),
                   ),
                   if (vaultOk) ...[
                     const SizedBox(height: 12),
@@ -837,27 +846,20 @@ class _PlayerDetailSheetState extends State<PlayerDetailSheet> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   if (_player.online) ...[
-                    Text('游戏模式', style: theme.textTheme.labelMedium),
+                    Text('游戏模式', style: FlText.caption(context, emphasized: true)),
                     const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
+                    FlSegmentedControl<String>(
+                      height: 38,
+                      items: const [
                         ('SURVIVAL', '生存'),
                         ('CREATIVE', '创造'),
                         ('ADVENTURE', '冒险'),
                         ('SPECTATOR', '旁观'),
-                      ].map((pair) {
-                        final selected = _player.gameMode == pair.$1;
-                        return ChoiceChip(
-                          label: Text(pair.$2),
-                          selected: selected,
-                          onSelected: (_) =>
-                              _execPlayerAction(action: 'gamemode', value: pair.$1),
-                        );
-                      }).toList(),
+                      ],
+                      selected: _player.gameMode,
+                      onChanged: (gm) => _execPlayerAction(action: 'gamemode', value: gm),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 14),
                   ],
                   Wrap(
                     spacing: 8,

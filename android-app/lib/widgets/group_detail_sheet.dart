@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../models/luckperms_models.dart';
 import '../services/bridge_controller.dart';
+import '../theme/flclash_theme.dart';
 import 'fl_card.dart';
+import 'fl_controls.dart';
 
 class GroupDetailSheet extends StatefulWidget {
   final BridgeController controller;
@@ -131,12 +133,20 @@ class _GroupDetailSheetState extends State<GroupDetailSheet> {
                   hintText: '如 essentials.home',
                 ),
               ),
-              const SizedBox(height: 10),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(allow ? '授予 (true)' : '拒绝 (false)'),
-                value: allow,
-                onChanged: (v) => setInner(() => allow = v),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      allow ? '授予 (true)' : '拒绝 (false)',
+                      style: FlText.subheadline(ctx, emphasized: true),
+                    ),
+                  ),
+                  FlSwitch(
+                    value: allow,
+                    onChanged: (v) => setInner(() => allow = v),
+                  ),
+                ],
               ),
             ],
           ),
