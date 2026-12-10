@@ -1,0 +1,31 @@
+# ============================================================
+# LianJieBridge - Paper 1.21 远程管理桥接插件配置
+# ============================================================
+
+server:
+  # 监听地址，0.0.0.0 表示允许外网/局域网连接，127.0.0.1 仅允许本机反代连接
+  bind-host: "0.0.0.0"
+  # 单端口同时提供 HTTP REST API 与 WebSocket (/ws)
+  port: 25580
+  # 在 App 中展示的服务器名称
+  display-name: "我的世界 Paper 服务器"
+  # 供 /lianjie uri 生成一键导入链接时使用的对外域名或公网 IP（留空则占位）
+  public-host: ""
+
+security:
+  # 访问令牌。留空或保持 CHANGE_ME 将在首次启动时自动生成 32 位高强度随机密钥并写回配置
+  token: "CHANGE_ME"
+  # IP 白名单（留空列表表示允许所有通过 Token 鉴权的来源）
+  ip-whitelist: []
+  # 是否记录来自 App 的管理操作审计日志到控制台
+  audit-log: true
+
+metrics:
+  # WebSocket 实时推送系统/服务器指标的间隔（秒），建议 1~5
+  push-interval-seconds: 2
+  # 控制台历史日志缓冲区最大条数
+  console-history-size: 300
+
+economy:
+  # 经济排行榜最多扫描的离线玩家数量（防止大服扫盘卡顿）
+  top-scan-limit: 300

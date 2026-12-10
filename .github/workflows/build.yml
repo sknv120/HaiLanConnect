@@ -1,0 +1,130 @@
+name: Build LianJie (Paper Plugin & Android APK)
+
+on:
+  push:
+    branches: [ main, master ]
+    tags:
+      - 'v*'
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-plugin:
+    name: Build Paper 1.21 Plugin (JAR)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.12'
+
+      - name: Build Shaded Paper Plugin JAR
+        working-directory: plugin
+        run: gradle shadowJar --no-daemon --stacktrace
+
+      - name: Upload Plugin JAR Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LianJieBridge-Paper-1.21-JAR
+          path: plugin/build/libs/LianJieBridge-*.jar
+          if-no-files-found: error
+
+  build-android:
+    name: Build Android App (APK)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Gradle 8.11.1 for Wrapper Bootstrap
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Generate Official Gradle Wrapper for Android Project
+        run: |
+          mkdir -p /tmp/lianjie-gw
+          cd /tmp/lianjie-gw
+          gradle wrapper --gradle-version 8.11.1 --no-daemon
+          cp /tmp/lianjie-gw/gradlew "${GITHUB_WORKSPACE}/android-app/android/gradlew"
+          cp /tmp/lianjie-gw/gradlew.bat "${GITHUB_WORKSPACE}/android-app/android/gradlew.bat"
+          cp /tmp/lianjie-gw/gradle/wrapper/gradle-wrapper.jar "${GITHUB_WORKSPACE}/android-app/android/gradle/wrapper/gradle-wrapper.jar"
+          chmod +x "${GITHUB_WORKSPACE}/android-app/android/gradlew"
+
+      - name: Install Flutter Dependencies
+        working-directory: android-app
+        run: flutter pub get
+
+      - name: Static Analysis
+        working-directory: android-app
+        run: flutter analyze --no-fatal-infos
+
+      - name: Build Release APK (Universal)
+        working-directory: android-app
+        run: flutter build apk --release
+
+      - name: Rename Release APK
+        working-directory: android-app
+        run: |
+          cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/LianJie-Android-release.apk
+
+      - name: Upload Android APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LianJie-Android-APK
+          path: android-app/build/app/outputs/flutter-apk/LianJie-Android-release.apk
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [ build-plugin, build-android ]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download Plugin Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: LianJieBridge-Paper-1.21-JAR
+          path: release-assets
+
+      - name: Download Android Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: LianJie-Android-APK
+          path: release-assets
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-assets/*
+          generate_release_notes: true

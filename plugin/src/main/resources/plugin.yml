@@ -1,0 +1,19 @@
+name: LianJieBridge
+version: '${version}'
+main: com.lianjie.bridge.LianJieBridgePlugin
+api-version: '1.21'
+authors:
+  - LianJieDev
+description: Paper 1.21 server management bridge for Economy (Vault), LuckPerms, Players, VPS Metrics, and Live Console.
+softdepend:
+  - Vault
+  - LuckPerms
+commands:
+  lianjie:
+    description: Manage LianJieBridge server connection and configuration
+    usage: /lianjie <status|reload|token|uri>
+    permission: lianjie.admin
+permissions:
+  lianjie.admin:
+    description: Full administrative access to LianJieBridge commands
+    default: op

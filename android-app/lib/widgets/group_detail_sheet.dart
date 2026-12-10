@@ -1,0 +1,358 @@
+import 'package:flutter/material.dart';
+
+import '../models/luckperms_models.dart';
+import '../services/bridge_controller.dart';
+import 'fl_card.dart';
+
+class GroupDetailSheet extends StatefulWidget {
+  final BridgeController controller;
+  final LpGroupInfo initialGroup;
+
+  const GroupDetailSheet({
+    super.key,
+    required this.controller,
+    required this.initialGroup,
+  });
+
+  static Future<void> show(
+    BuildContext context, {
+    required BridgeController controller,
+    required LpGroupInfo group,
+  }) {
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => GroupDetailSheet(
+        controller: controller,
+        initialGroup: group,
+      ),
+    );
+  }
+
+  @override
+  State<GroupDetailSheet> createState() => _GroupDetailSheetState();
+}
+
+class _GroupDetailSheetState extends State<GroupDetailSheet> {
+  late LpGroupInfo _group;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _group = widget.initialGroup;
+  }
+
+  void _snack(String msg, {bool isError = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(msg),
+        backgroundColor: isError ? Theme.of(context).colorScheme.error : null,
+      ),
+    );
+  }
+
+  Future<void> _modify({
+    required String action,
+    String node = '',
+    bool value = true,
+    int priority = 100,
+    int durationSeconds = 0,
+    String successText = '权限组已更新',
+  }) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final updated = await widget.controller.apiClient!.modifyLuckPermsGroup(
+        group: _group.name,
+        action: action,
+        node: node,
+        value: value,
+        priority: priority,
+        durationSeconds: durationSeconds,
+      );
+      if (mounted) setState(() => _group = updated);
+      _snack(successText);
+      await widget.controller.refreshLuckPermsGroups(silent: true);
+    } catch (e) {
+      _snack(e.toString(), isError: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _editMeta(String title, String action, String initial, {bool numeric = false}) async {
+    final ctrl = TextEditingController(text: initial);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          keyboardType: numeric ? TextInputType.number : TextInputType.text,
+          decoration: InputDecoration(
+            hintText: numeric ? '输入整数权重' : '支持颜色代码，留空可清除',
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('保存')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final txt = ctrl.text;
+    await _modify(
+      action: action,
+      node: txt,
+      priority: numeric ? (int.tryParse(txt.trim()) ?? _group.weight) : 100,
+    );
+  }
+
+  Future<void> _addPermDialog() async {
+    final permCtrl = TextEditingController();
+    bool allow = true;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setInner) => AlertDialog(
+          title: Text('为组 ${_group.name} 添加权限'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: permCtrl,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  labelText: '权限节点',
+                  hintText: '如 essentials.home',
+                ),
+              ),
+              const SizedBox(height: 10),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(allow ? '授予 (true)' : '拒绝 (false)'),
+                value: allow,
+                onChanged: (v) => setInner(() => allow = v),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('添加')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || permCtrl.text.trim().isEmpty) return;
+    await _modify(
+      action: 'add_perm',
+      node: permCtrl.text.trim(),
+      value: allow,
+      successText: '已添加权限节点',
+    );
+  }
+
+  Future<void> _addParentDialog() async {
+    final candidates = widget.controller.luckPermsGroups
+        .where((g) => g.name != _group.name && !_group.parents.contains(g.name))
+        .toList();
+    if (candidates.isEmpty) {
+      _snack('没有可添加的其他父权限组');
+      return;
+    }
+    final picked = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('选择继承父权限组'),
+        children: candidates
+            .map((g) => SimpleDialogOption(
+                  onPressed: () => Navigator.pop(ctx, g.name),
+                  child: Text('${g.name} (权重 ${g.weight})'),
+                ))
+            .toList(),
+      ),
+    );
+    if (picked == null) return;
+    await _modify(action: 'add_parent', node: picked, successText: '已继承父组 $picked');
+  }
+
+  Future<void> _confirmDeleteGroup() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('删除权限组 ${_group.name}？'),
+        content: const Text('此操作不可恢复，将从 LuckPerms 中永久删除该权限组。'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+              foregroundColor: Theme.of(ctx).colorScheme.onError,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    setState(() => _busy = true);
+    try {
+      await widget.controller.apiClient!.deleteLuckPermsGroup(_group.name);
+      await widget.controller.refreshLuckPermsGroups(silent: true);
+      if (mounted) {
+        Navigator.pop(context);
+        _snack('已删除权限组 ${_group.name}');
+      }
+    } catch (e) {
+      _snack(e.toString(), isError: true);
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+
+    return DraggableScrollableSheet(
+      initialChildSize: 0.8,
+      minChildSize: 0.48,
+      maxChildSize: 0.95,
+      expand: false,
+      builder: (ctx, scrollCtrl) {
+        return ListView(
+          controller: scrollCtrl,
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _group.name,
+                        style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '权重 ${_group.weight} · ${_group.permissions.length} 个权限节点',
+                        style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
+                ),
+                if (_busy)
+                  const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                else if (_group.name != 'default')
+                  IconButton(
+                    tooltip: '删除权限组',
+                    onPressed: _confirmDeleteGroup,
+                    icon: Icon(Icons.delete_outline, color: scheme.error),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            FlCard(
+              title: '基础元数据',
+              icon: Icons.badge_outlined,
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  ActionChip(
+                    avatar: const Icon(Icons.sort, size: 17),
+                    label: Text('权重: ${_group.weight}'),
+                    onPressed: () => _editMeta('修改权重', 'set_weight', _group.weight.toString(), numeric: true),
+                  ),
+                  ActionChip(
+                    avatar: const Icon(Icons.short_text, size: 17),
+                    label: Text('前缀: ${_group.prefix.isEmpty ? "无" : _group.prefix}'),
+                    onPressed: () => _editMeta('修改前缀', 'set_prefix', _group.prefix),
+                  ),
+                  ActionChip(
+                    avatar: const Icon(Icons.text_fields, size: 17),
+                    label: Text('后缀: ${_group.suffix.isEmpty ? "无" : _group.suffix}'),
+                    onPressed: () => _editMeta('修改后缀', 'set_suffix', _group.suffix),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            FlCard(
+              title: '继承的父权限组',
+              icon: Icons.account_tree_outlined,
+              trailing: TextButton.icon(
+                onPressed: _addParentDialog,
+                icon: const Icon(Icons.add, size: 16),
+                label: const Text('继承'),
+              ),
+              child: _group.parents.isEmpty
+                  ? Text('无继承父组', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13))
+                  : Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: _group.parents
+                          .map((p) => InputChip(
+                                label: Text(p),
+                                onDeleted: () => _modify(
+                                  action: 'remove_parent',
+                                  node: p,
+                                  successText: '已取消继承 $p',
+                                ),
+                              ))
+                          .toList(),
+                    ),
+            ),
+            const SizedBox(height: 12),
+            FlCard(
+              title: '权限节点 (${_group.permissions.length})',
+              icon: Icons.key_outlined,
+              trailing: FilledButton.tonalIcon(
+                onPressed: _addPermDialog,
+                icon: const Icon(Icons.add, size: 16),
+                label: const Text('添加'),
+              ),
+              child: _group.permissions.isEmpty
+                  ? Text('暂无直接权限节点', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13))
+                  : Column(
+                      children: _group.permissions.map((perm) {
+                        return ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(
+                            perm.value ? Icons.check_circle_outline : Icons.cancel_outlined,
+                            size: 18,
+                            color: perm.value ? const Color(0xFF10B981) : scheme.error,
+                          ),
+                          title: Text(
+                            perm.key,
+                            style: const TextStyle(fontSize: 13, fontFamily: 'monospace'),
+                          ),
+                          trailing: IconButton(
+                            icon: const Icon(Icons.close, size: 18),
+                            onPressed: () => _modify(
+                              action: 'remove_perm',
+                              node: perm.key,
+                              successText: '已移除 ${perm.key}',
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}

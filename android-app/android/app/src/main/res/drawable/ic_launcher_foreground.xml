@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Isometric cube symbolizing Minecraft Paper Server + Bridge -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,24 L80,39 L54,54 L28,39 Z" />
+    <path
+        android:fillColor="#DCE1FF"
+        android:pathData="M28,39 L54,54 L54,84 L28,69 Z" />
+    <path
+        android:fillColor="#B7C4FF"
+        android:pathData="M80,39 L54,54 L54,84 L80,69 Z" />
+</vector>

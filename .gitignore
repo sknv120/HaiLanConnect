@@ -1,0 +1,28 @@
+# Gradle & Java
+.gradle/
+**/build/
+*.class
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
+
+# IntelliJ / Android Studio / VSCode
+.idea/
+*.iml
+.vscode/
+*.log
+
+# Flutter / Dart
+android-app/.dart_tool/
+android-app/.flutter-plugins
+android-app/.flutter-plugins-dependencies
+android-app/.packages
+android-app/build/
+android-app/android/.gradle/
+android-app/android/local.properties
+android-app/android/app/debug/
+android-app/android/app/profile/
+android-app/android/app/release/
+
+# OS
+.DS_Store
+Thumbs.db

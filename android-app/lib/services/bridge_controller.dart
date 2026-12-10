@@ -1,0 +1,551 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:web_socket_channel/io.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
+
+import '../models/console_log.dart';
+import '../models/economy_models.dart';
+import '../models/luckperms_models.dart';
+import '../models/player_models.dart';
+import '../models/server_profile.dart';
+import '../models/system_metrics.dart';
+import '../theme/flclash_theme.dart';
+import 'api_client.dart';
+
+enum BridgeConnectionState {
+  disconnected,
+  connecting,
+  connected,
+  reconnecting,
+  error,
+}
+
+class BridgeController extends ChangeNotifier {
+  static const _kProfilesKey = 'lj_profiles_v1';
+  static const _kActiveProfileKey = 'lj_active_profile_v1';
+  static const _kThemeModeKey = 'lj_theme_mode_v1';
+  static const _kPureBlackKey = 'lj_pure_black_v1';
+  static const _kDynamicColorKey = 'lj_dynamic_color_v1';
+  static const _kSeedIndexKey = 'lj_seed_index_v1';
+
+  static const int _maxSamples = 45;
+  static const int _maxConsoleLogs = 600;
+
+  // Appearance state
+  ThemeMode themeMode = ThemeMode.system;
+  bool pureBlack = false;
+  bool useDynamicColor = true;
+  int seedColorIndex = 0;
+
+  // Profiles state
+  List<ServerProfile> profiles = [];
+  String? activeProfileId;
+
+  // Connection state
+  BridgeConnectionState connectionState = BridgeConnectionState.disconnected;
+  String? lastError;
+  int? wsLatencyMs;
+  bool _shouldStayConnected = false;
+  int _reconnectAttempts = 0;
+
+  WebSocketChannel? _channel;
+  StreamSubscription? _wsSub;
+  Timer? _pingTimer;
+  Timer? _reconnectTimer;
+  DateTime? _lastPingSentAt;
+
+  // Live data state
+  OverviewData? overview;
+  final List<MetricSample> metricHistory = [];
+  final List<ConsoleLogEntry> consoleLogs = [];
+  final List<String> commandHistory = [];
+
+  PlayersOverview? playersOverview;
+  bool loadingPlayers = false;
+  String? playersError;
+
+  EconomyTopResponse? economyTop;
+  bool loadingEconomy = false;
+  String? economyError;
+
+  List<LpGroupInfo> luckPermsGroups = [];
+  bool loadingGroups = false;
+  String? groupsError;
+
+  Color get seedColor =>
+      FlClashTheme.presets[seedColorIndex.clamp(0, FlClashTheme.presets.length - 1)].color;
+
+  ServerProfile? get activeProfile {
+    if (profiles.isEmpty) return null;
+    if (activeProfileId != null) {
+      for (final p in profiles) {
+        if (p.id == activeProfileId) return p;
+      }
+    }
+    return profiles.first;
+  }
+
+  BridgeApiClient? get apiClient {
+    final p = activeProfile;
+    if (p == null) return null;
+    return BridgeApiClient(p);
+  }
+
+  bool get isConnected => connectionState == BridgeConnectionState.connected;
+  bool get isActive =>
+      connectionState == BridgeConnectionState.connected ||
+      connectionState == BridgeConnectionState.connecting ||
+      connectionState == BridgeConnectionState.reconnecting;
+
+  Future<void> initialize() async {
+    final prefs = await SharedPreferences.getInstance();
+
+    final modeIndex = prefs.getInt(_kThemeModeKey) ?? 0;
+    themeMode = ThemeMode.values[modeIndex.clamp(0, ThemeMode.values.length - 1)];
+    pureBlack = prefs.getBool(_kPureBlackKey) ?? false;
+    useDynamicColor = prefs.getBool(_kDynamicColorKey) ?? true;
+    seedColorIndex = prefs.getInt(_kSeedIndexKey) ?? 0;
+
+    final rawProfiles = prefs.getString(_kProfilesKey);
+    if (rawProfiles != null && rawProfiles.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawProfiles) as List;
+        profiles = decoded
+            .whereType<Map>()
+            .map((e) => ServerProfile.fromJson(Map<String, dynamic>.from(e)))
+            .toList();
+      } catch (_) {
+        profiles = [];
+      }
+    }
+    activeProfileId = prefs.getString(_kActiveProfileKey);
+    if (profiles.isNotEmpty &&
+        (activeProfileId == null || !profiles.any((p) => p.id == activeProfileId))) {
+      activeProfileId = profiles.first.id;
+    }
+
+    notifyListeners();
+
+    if (activeProfile != null) {
+      unawaited(connect());
+    }
+  }
+
+  Future<void> setThemeMode(ThemeMode mode) async {
+    themeMode = mode;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_kThemeModeKey, mode.index);
+  }
+
+  Future<void> setPureBlack(bool value) async {
+    pureBlack = value;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kPureBlackKey, value);
+  }
+
+  Future<void> setUseDynamicColor(bool value) async {
+    useDynamicColor = value;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kDynamicColorKey, value);
+  }
+
+  Future<void> setSeedColorIndex(int index) async {
+    seedColorIndex = index.clamp(0, FlClashTheme.presets.length - 1);
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_kSeedIndexKey, seedColorIndex);
+  }
+
+  Future<void> saveProfile(ServerProfile profile, {bool selectAfterSave = true}) async {
+    final idx = profiles.indexWhere((p) => p.id == profile.id);
+    if (idx >= 0) {
+      profiles[idx] = profile;
+    } else {
+      profiles.add(profile);
+    }
+    if (selectAfterSave || activeProfileId == null) {
+      activeProfileId = profile.id;
+    }
+    await _persistProfiles();
+    notifyListeners();
+
+    if (selectAfterSave && activeProfileId == profile.id) {
+      await connect();
+    }
+  }
+
+  Future<void> deleteProfile(String id) async {
+    final wasActive = activeProfileId == id;
+    profiles.removeWhere((p) => p.id == id);
+    if (wasActive) {
+      disconnect();
+      activeProfileId = profiles.isNotEmpty ? profiles.first.id : null;
+    }
+    await _persistProfiles();
+    notifyListeners();
+  }
+
+  Future<void> selectProfile(String id, {bool autoConnect = true}) async {
+    if (activeProfileId == id && isConnected) return;
+    activeProfileId = id;
+    await _persistProfiles();
+    _resetServerData();
+    notifyListeners();
+    if (autoConnect) {
+      await connect();
+    }
+  }
+
+  Future<void> _persistProfiles() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _kProfilesKey,
+      jsonEncode(profiles.map((p) => p.toJson()).toList()),
+    );
+    if (activeProfileId != null) {
+      await prefs.setString(_kActiveProfileKey, activeProfileId!);
+    } else {
+      await prefs.remove(_kActiveProfileKey);
+    }
+  }
+
+  void _resetServerData() {
+    overview = null;
+    metricHistory.clear();
+    consoleLogs.clear();
+    playersOverview = null;
+    playersError = null;
+    economyTop = null;
+    economyError = null;
+    luckPermsGroups = [];
+    groupsError = null;
+    wsLatencyMs = null;
+    lastError = null;
+  }
+
+  Future<void> toggleConnection() async {
+    if (isActive) {
+      disconnect();
+    } else {
+      await connect();
+    }
+  }
+
+  Future<void> connect() async {
+    final profile = activeProfile;
+    if (profile == null) {
+      lastError = '请先在“配置”页面添加服务器节点';
+      connectionState = BridgeConnectionState.error;
+      notifyListeners();
+      return;
+    }
+
+    _cleanupSocketOnly();
+    _shouldStayConnected = true;
+    _reconnectAttempts = 0;
+    lastError = null;
+    connectionState = BridgeConnectionState.connecting;
+    notifyListeners();
+
+    await _openWebSocket(profile);
+  }
+
+  void disconnect() {
+    _shouldStayConnected = false;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    _cleanupSocketOnly();
+    connectionState = BridgeConnectionState.disconnected;
+    wsLatencyMs = null;
+    notifyListeners();
+  }
+
+  void _cleanupSocketOnly() {
+    _pingTimer?.cancel();
+    _pingTimer = null;
+    _wsSub?.cancel();
+    _wsSub = null;
+    try {
+      _channel?.sink.close();
+    } catch (_) {}
+    _channel = null;
+  }
+
+  Future<void> _openWebSocket(ServerProfile profile) async {
+    try {
+      final channel = IOWebSocketChannel.connect(
+        profile.wsUri,
+        headers: {'Authorization': 'Bearer ${profile.token}'},
+        connectTimeout: const Duration(seconds: 8),
+        pingInterval: const Duration(seconds: 20),
+      );
+      _channel = channel;
+      await channel.ready;
+
+      connectionState = BridgeConnectionState.connected;
+      _reconnectAttempts = 0;
+      lastError = null;
+      notifyListeners();
+
+      _startHeartbeat();
+
+      _wsSub = channel.stream.listen(
+        _handleWsMessage,
+        onError: (Object err) {
+          _handleSocketDropped('连接异常: $err');
+        },
+        onDone: () {
+          _handleSocketDropped('连接已断开');
+        },
+        cancelOnError: true,
+      );
+
+      // Kick off initial REST loads in parallel
+      unawaited(refreshPlayers(silent: true));
+      unawaited(refreshEconomy(silent: true));
+      unawaited(refreshLuckPermsGroups(silent: true));
+    } catch (e) {
+      _handleSocketDropped('无法连接服务器: $e');
+    }
+  }
+
+  void _startHeartbeat() {
+    _pingTimer?.cancel();
+    _sendWsPing();
+    _pingTimer = Timer.periodic(const Duration(seconds: 12), (_) {
+      _sendWsPing();
+    });
+  }
+
+  void _sendWsPing() {
+    if (_channel == null || !isConnected) return;
+    try {
+      _lastPingSentAt = DateTime.now();
+      _channel!.sink.add(jsonEncode({'type': 'ping'}));
+    } catch (_) {}
+  }
+
+  void _handleSocketDropped(String reason) {
+    _cleanupSocketOnly();
+    wsLatencyMs = null;
+    if (!_shouldStayConnected) {
+      connectionState = BridgeConnectionState.disconnected;
+      notifyListeners();
+      return;
+    }
+
+    lastError = reason;
+    _reconnectAttempts++;
+    connectionState = BridgeConnectionState.reconnecting;
+    notifyListeners();
+
+    final delaySec = (_reconnectAttempts <= 2)
+        ? 3
+        : (_reconnectAttempts <= 5 ? 6 : 10);
+    _reconnectTimer?.cancel();
+    _reconnectTimer = Timer(Duration(seconds: delaySec), () {
+      if (!_shouldStayConnected) return;
+      final profile = activeProfile;
+      if (profile != null) {
+        unawaited(_openWebSocket(profile));
+      }
+    });
+  }
+
+  void _handleWsMessage(dynamic raw) {
+    if (raw is! String) return;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return;
+      final type = (decoded['type'] ?? '').toString();
+      final data = decoded['data'];
+
+      switch (type) {
+        case 'hello':
+          if (data is Map) {
+            final map = Map<String, dynamic>.from(data);
+            if (map['overview'] is Map) {
+              _applyOverview(
+                OverviewData.fromJson(Map<String, dynamic>.from(map['overview'] as Map)),
+              );
+            }
+            if (map['history'] is List) {
+              consoleLogs.clear();
+              for (final item in (map['history'] as List)) {
+                if (item is Map) {
+                  consoleLogs.add(
+                    ConsoleLogEntry.fromJson(Map<String, dynamic>.from(item)),
+                  );
+                }
+              }
+              if (consoleLogs.length > _maxConsoleLogs) {
+                consoleLogs.removeRange(0, consoleLogs.length - _maxConsoleLogs);
+              }
+            }
+            notifyListeners();
+          }
+          break;
+
+        case 'metrics':
+          if (data is Map) {
+            _applyOverview(OverviewData.fromJson(Map<String, dynamic>.from(data)));
+            notifyListeners();
+          }
+          break;
+
+        case 'console_log':
+          if (data is Map) {
+            consoleLogs.add(ConsoleLogEntry.fromJson(Map<String, dynamic>.from(data)));
+            if (consoleLogs.length > _maxConsoleLogs) {
+              consoleLogs.removeAt(0);
+            }
+            notifyListeners();
+          }
+          break;
+
+        case 'players_changed':
+          unawaited(refreshPlayers(silent: true));
+          break;
+
+        case 'pong':
+          if (_lastPingSentAt != null) {
+            wsLatencyMs = DateTime.now().difference(_lastPingSentAt!).inMilliseconds;
+            notifyListeners();
+          }
+          break;
+      }
+    } catch (_) {
+      // Ignore malformed frames
+    }
+  }
+
+  void _applyOverview(OverviewData next) {
+    overview = next;
+    metricHistory.add(
+      MetricSample(
+        timestamp: DateTime.now(),
+        systemCpu: next.vps.systemCpuPercent,
+        processCpu: next.vps.processCpuPercent,
+        vpsRamPercent: next.vps.memoryUsagePercent,
+        jvmHeapPercent: next.jvm.heapUsagePercent,
+        tps: next.server.tps1m,
+      ),
+    );
+    if (metricHistory.length > _maxSamples) {
+      metricHistory.removeAt(0);
+    }
+  }
+
+  Future<void> refreshOverview() async {
+    final client = apiClient;
+    if (client == null) return;
+    try {
+      final data = await client.fetchOverview();
+      _applyOverview(data);
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> refreshPlayers({bool silent = false}) async {
+    final client = apiClient;
+    if (client == null) return;
+    if (!silent) {
+      loadingPlayers = true;
+      playersError = null;
+      notifyListeners();
+    }
+    try {
+      playersOverview = await client.fetchPlayers();
+      playersError = null;
+    } catch (e) {
+      playersError = e.toString();
+    } finally {
+      loadingPlayers = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> refreshEconomy({bool silent = false}) async {
+    final client = apiClient;
+    if (client == null) return;
+    if (!silent) {
+      loadingEconomy = true;
+      economyError = null;
+      notifyListeners();
+    }
+    try {
+      economyTop = await client.fetchEconomyTop(limit: 50);
+      economyError = null;
+    } catch (e) {
+      economyError = e.toString();
+    } finally {
+      loadingEconomy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> refreshLuckPermsGroups({bool silent = false}) async {
+    final client = apiClient;
+    if (client == null) return;
+    if (!silent) {
+      loadingGroups = true;
+      groupsError = null;
+      notifyListeners();
+    }
+    try {
+      luckPermsGroups = await client.fetchLuckPermsGroups();
+      groupsError = null;
+    } catch (e) {
+      groupsError = e.toString();
+    } finally {
+      loadingGroups = false;
+      notifyListeners();
+    }
+  }
+
+  Future<String> sendConsoleCommand(String rawCommand) async {
+    final trimmed = rawCommand.trim();
+    if (trimmed.isEmpty) {
+      throw const ApiException(400, '指令不能为空');
+    }
+    commandHistory.remove(trimmed);
+    commandHistory.insert(0, trimmed);
+    if (commandHistory.length > 40) {
+      commandHistory.removeLast();
+    }
+    final client = apiClient;
+    if (client == null) {
+      throw const ApiException(0, '尚未选择服务器节点');
+    }
+    final msg = await client.sendConsoleCommand(trimmed);
+    notifyListeners();
+    return msg;
+  }
+
+  void clearConsoleLocal() {
+    consoleLogs.clear();
+    notifyListeners();
+  }
+
+  Future<void> reloadConsoleHistory() async {
+    final client = apiClient;
+    if (client == null) return;
+    final list = await client.fetchConsoleHistory(limit: 250);
+    consoleLogs
+      ..clear()
+      ..addAll(list);
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _reconnectTimer?.cancel();
+    _cleanupSocketOnly();
+    super.dispose();
+  }
+}

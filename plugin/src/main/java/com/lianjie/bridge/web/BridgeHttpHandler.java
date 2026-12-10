@@ -1,0 +1,289 @@
+package com.lianjie.bridge.web;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.lianjie.bridge.config.BridgeConfig;
+import com.lianjie.bridge.service.ConsoleService;
+import com.lianjie.bridge.service.EconomyService;
+import com.lianjie.bridge.service.LuckPermsService;
+import com.lianjie.bridge.service.PlayerService;
+import com.lianjie.bridge.service.SystemMetricsService;
+import org.bukkit.OfflinePlayer;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+public final class BridgeHttpHandler {
+
+    private final Gson gson = new GsonBuilder().serializeNulls().create();
+    private final String pluginVersion;
+    private final BridgeConfig config;
+    private final SystemMetricsService metricsService;
+    private final ConsoleService consoleService;
+    private final PlayerService playerService;
+    private final EconomyService economyService;
+    private final LuckPermsService luckPermsService;
+
+    public BridgeHttpHandler(
+            String pluginVersion,
+            BridgeConfig config,
+            SystemMetricsService metricsService,
+            ConsoleService consoleService,
+            PlayerService playerService,
+            EconomyService economyService,
+            LuckPermsService luckPermsService
+    ) {
+        this.pluginVersion = pluginVersion;
+        this.config = config;
+        this.metricsService = metricsService;
+        this.consoleService = consoleService;
+        this.playerService = playerService;
+        this.economyService = economyService;
+        this.luckPermsService = luckPermsService;
+    }
+
+    public Gson getGson() {
+        return gson;
+    }
+
+    public ApiResponse handle(String method, String path, Map<String, List<String>> query, String bodyText) {
+        try {
+            // Public health check endpoint
+            if ("GET".equals(method) && "/api/ping".equals(path)) {
+                Map<String, Object> ping = new LinkedHashMap<>();
+                ping.put("name", "LianJieBridge");
+                ping.put("version", pluginVersion);
+                ping.put("displayName", config.getDisplayName());
+                ping.put("timestampMs", System.currentTimeMillis());
+                return ApiResponse.success(ping);
+            }
+
+            // Overview (VPS + JVM + Server TPS/MSPT/Uptime + Integrations)
+            if ("GET".equals(method) && "/api/v1/overview".equals(path)) {
+                return ApiResponse.success(metricsService.buildOverview(config, economyService, luckPermsService));
+            }
+
+            // Players
+            if ("GET".equals(method) && "/api/v1/players".equals(path)) {
+                return ApiResponse.success(playerService.getPlayersOverview());
+            }
+            if ("GET".equals(method) && "/api/v1/players/lookup".equals(path)) {
+                String q = firstParam(query, "query");
+                if (q == null || q.isBlank()) {
+                    q = firstParam(query, "player");
+                }
+                return ApiResponse.success(playerService.lookupPlayer(q));
+            }
+            if ("POST".equals(method) && "/api/v1/players/action".equals(path)) {
+                JsonObject json = parseJsonObject(bodyText);
+                String target = getString(json, "target", "");
+                String action = getString(json, "action", "");
+                String reason = getString(json, "reason", "");
+                String value = getString(json, "value", "");
+                long durationMinutes = getLong(json, "durationMinutes", 0L);
+                Map<String, Object> res = playerService.executeAction(
+                        target, action, reason, value, durationMinutes, config.isAuditLog()
+                );
+                return ApiResponse.success(String.valueOf(res.getOrDefault("message", "OK")), res);
+            }
+
+            // Vault Economy (strictly Vault-only)
+            if ("GET".equals(method) && "/api/v1/economy/status".equals(path)) {
+                return ApiResponse.success(economyService.getStatus());
+            }
+            if ("GET".equals(method) && "/api/v1/economy/top".equals(path)) {
+                int limit = parseInt(firstParam(query, "limit"), 30);
+                Map<String, Object> payload = new LinkedHashMap<>();
+                payload.put("status", economyService.getStatus());
+                payload.put("entries", economyService.getTopBalances(limit, config.getEconomyTopScanLimit()));
+                return ApiResponse.success(payload);
+            }
+            if ("GET".equals(method) && "/api/v1/economy/balance".equals(path)) {
+                String playerQuery = firstParam(query, "player");
+                OfflinePlayer target = playerService.resolvePlayer(playerQuery);
+                return ApiResponse.success(economyService.getPlayerBalance(target));
+            }
+            if ("POST".equals(method) && "/api/v1/economy/modify".equals(path)) {
+                JsonObject json = parseJsonObject(bodyText);
+                String playerQuery = getString(json, "player", "");
+                String operation = getString(json, "operation", "");
+                double amount = getDouble(json, "amount", -1.0);
+                OfflinePlayer target = playerService.resolvePlayer(playerQuery);
+                Map<String, Object> res = economyService.modifyBalance(target, operation, amount, config.isAuditLog());
+                return ApiResponse.success("经济余额已更新", res);
+            }
+
+            // LuckPerms
+            if ("GET".equals(method) && "/api/v1/luckperms/groups".equals(path)) {
+                Map<String, Object> payload = new LinkedHashMap<>();
+                payload.put("available", luckPermsService.isAvailable());
+                payload.put("groups", luckPermsService.listGroups());
+                return ApiResponse.success(payload);
+            }
+            if ("POST".equals(method) && "/api/v1/luckperms/groups/create".equals(path)) {
+                JsonObject json = parseJsonObject(bodyText);
+                String name = getString(json, "name", "");
+                int weight = (int) getLong(json, "weight", 0L);
+                Map<String, Object> created = luckPermsService.createGroup(name, weight, config.isAuditLog());
+                return ApiResponse.success("权限组已创建", created);
+            }
+            if ("POST".equals(method) && "/api/v1/luckperms/groups/delete".equals(path)) {
+                JsonObject json = parseJsonObject(bodyText);
+                String name = getString(json, "name", "");
+                luckPermsService.deleteGroup(name, config.isAuditLog());
+                return ApiResponse.success("权限组已删除", Map.of("name", name));
+            }
+            if ("POST".equals(method) && "/api/v1/luckperms/groups/modify".equals(path)) {
+                JsonObject json = parseJsonObject(bodyText);
+                String group = getString(json, "group", "");
+                String action = getString(json, "action", "");
+                String node = getString(json, "node", "");
+                boolean value = getBoolean(json, "value", true);
+                int priority = (int) getLong(json, "priority", 100L);
+                long durationSeconds = getLong(json, "durationSeconds", 0L);
+                Map<String, Object> updated = luckPermsService.modifyGroup(
+                        group, action, node, value, priority, durationSeconds, config.isAuditLog()
+                );
+                return ApiResponse.success("权限组已更新", updated);
+            }
+            if ("GET".equals(method) && "/api/v1/luckperms/user".equals(path)) {
+                String playerQuery = firstParam(query, "player");
+                OfflinePlayer target = playerService.resolvePlayer(playerQuery);
+                return ApiResponse.success(luckPermsService.getUserDetails(target.getUniqueId(), target.getName()));
+            }
+            if ("POST".equals(method) && "/api/v1/luckperms/user/modify".equals(path)) {
+                JsonObject json = parseJsonObject(bodyText);
+                String playerQuery = getString(json, "player", "");
+                String action = getString(json, "action", "");
+                String target = getString(json, "target", "");
+                boolean value = getBoolean(json, "value", true);
+                int priority = (int) getLong(json, "priority", 100L);
+                long durationSeconds = getLong(json, "durationSeconds", 0L);
+                OfflinePlayer player = playerService.resolvePlayer(playerQuery);
+                Map<String, Object> updated = luckPermsService.modifyUser(
+                        player.getUniqueId(),
+                        player.getName(),
+                        action,
+                        target,
+                        value,
+                        priority,
+                        durationSeconds,
+                        config.isAuditLog()
+                );
+                return ApiResponse.success("玩家权限已更新", updated);
+            }
+
+            // Console
+            if ("GET".equals(method) && "/api/v1/console/history".equals(path)) {
+                int limit = parseInt(firstParam(query, "limit"), 200);
+                return ApiResponse.success(Map.of("entries", consoleService.getHistory(limit)));
+            }
+            if ("POST".equals(method) && "/api/v1/console/command".equals(path)) {
+                JsonObject json = parseJsonObject(bodyText);
+                String command = getString(json, "command", "");
+                boolean executed = consoleService.dispatchCommand(command, config.isAuditLog());
+                Map<String, Object> res = new LinkedHashMap<>();
+                res.put("command", command);
+                res.put("executed", executed);
+                return ApiResponse.success(executed ? "指令已执行" : "指令已发送（未匹配已知命令）", res);
+            }
+
+            return ApiResponse.error(404, "未找到接口: " + method + " " + path);
+        } catch (IllegalArgumentException e) {
+            return ApiResponse.error(400, e.getMessage());
+        } catch (IllegalStateException e) {
+            return ApiResponse.error(503, e.getMessage());
+        } catch (Exception e) {
+            Throwable cause = e.getCause() != null ? e.getCause() : e;
+            if (cause instanceof IllegalArgumentException) {
+                return ApiResponse.error(400, cause.getMessage());
+            }
+            if (cause instanceof IllegalStateException) {
+                return ApiResponse.error(503, cause.getMessage());
+            }
+            return ApiResponse.error(500, "服务端内部错误: " + cause.getMessage());
+        }
+    }
+
+    private static JsonObject parseJsonObject(String body) {
+        if (body == null || body.isBlank()) {
+            return new JsonObject();
+        }
+        try {
+            JsonElement element = JsonParser.parseString(body);
+            if (element != null && element.isJsonObject()) {
+                return element.getAsJsonObject();
+            }
+        } catch (Exception e) {
+            throw new IllegalArgumentException("JSON 请求体格式错误: " + e.getMessage());
+        }
+        throw new IllegalArgumentException("请求体必须为 JSON 对象");
+    }
+
+    private static String firstParam(Map<String, List<String>> query, String key) {
+        if (query == null) {
+            return null;
+        }
+        List<String> values = query.get(key);
+        return (values != null && !values.isEmpty()) ? values.get(0) : null;
+    }
+
+    private static int parseInt(String value, int fallback) {
+        if (value == null || value.isBlank()) {
+            return fallback;
+        }
+        try {
+            return Integer.parseInt(value.trim());
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+
+    private static String getString(JsonObject obj, String key, String fallback) {
+        JsonElement el = obj.get(key);
+        if (el == null || el.isJsonNull()) {
+            return fallback;
+        }
+        return el.getAsString();
+    }
+
+    private static long getLong(JsonObject obj, String key, long fallback) {
+        JsonElement el = obj.get(key);
+        if (el == null || el.isJsonNull()) {
+            return fallback;
+        }
+        try {
+            return el.getAsLong();
+        } catch (Exception e) {
+            return fallback;
+        }
+    }
+
+    private static double getDouble(JsonObject obj, String key, double fallback) {
+        JsonElement el = obj.get(key);
+        if (el == null || el.isJsonNull()) {
+            return fallback;
+        }
+        try {
+            return el.getAsDouble();
+        } catch (Exception e) {
+            return fallback;
+        }
+    }
+
+    private static boolean getBoolean(JsonObject obj, String key, boolean fallback) {
+        JsonElement el = obj.get(key);
+        if (el == null || el.isJsonNull()) {
+            return fallback;
+        }
+        try {
+            return el.getAsBoolean();
+        } catch (Exception e) {
+            return fallback;
+        }
+    }
+}
