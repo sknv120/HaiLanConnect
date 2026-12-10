@@ -167,8 +167,7 @@ public final class PlayerService {
                 ProfileBanList banList = Bukkit.getBanList(BanListType.PROFILE);
                 boolean pardoned = false;
                 for (var entry : banList.getEntries()) {
-                    var profile = entry.getBanTarget();
-                    if (profile == null) {
+                    if (!(entry.getBanTarget() instanceof org.bukkit.profile.PlayerProfile profile)) {
                         continue;
                     }
                     boolean nameMatch = profile.getName() != null && profile.getName().equalsIgnoreCase(trimmed);
@@ -359,7 +358,8 @@ public final class PlayerService {
         try {
             ProfileBanList banList = Bukkit.getBanList(BanListType.PROFILE);
             for (var entry : banList.getEntries()) {
-                var profile = entry.getBanTarget();
+                org.bukkit.profile.PlayerProfile profile =
+                        (entry.getBanTarget() instanceof org.bukkit.profile.PlayerProfile p) ? p : null;
                 Map<String, Object> item = new LinkedHashMap<>();
                 item.put("name", profile != null && profile.getName() != null ? profile.getName() : "Unknown");
                 item.put("uuid", profile != null && profile.getUniqueId() != null ? profile.getUniqueId().toString() : "");
