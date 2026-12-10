@@ -42,45 +42,46 @@ class FlDashboardCard extends StatelessWidget {
         radius ?? (isDesktop ? FlCorner.dashboardCardDesktop : FlCorner.dashboardCard);
     final shape = FlShape.all(effectiveRadius);
 
+    final hasHeader = title != null || icon != null || trailing != null;
     final innerContent = FlSurfaceScope(
       level: FlSurfaceLevel.card,
       child: Padding(
         padding: padding,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (title != null || icon != null || trailing != null) ...[
-              Row(
+        child: !hasHeader
+            ? child
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (icon != null) ...[
-                    Icon(icon, size: 18, color: scheme.onSurfaceVariant),
-                    const SizedBox(width: 8),
-                  ],
-                  if (title != null)
-                    Expanded(
-                      child: Text(
-                        title!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: FlText.subheadline(
-                          context,
-                          emphasized: true,
-                          color: scheme.onSurface,
+                  Row(
+                    children: [
+                      if (icon != null) ...[
+                        Icon(icon, size: 18, color: scheme.onSurfaceVariant),
+                        const SizedBox(width: 8),
+                      ],
+                      if (title != null)
+                        Expanded(
+                          child: Text(
+                            title!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: FlText.subheadline(
+                              context,
+                              emphasized: true,
+                              color: scheme.onSurface,
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
-                  if (trailing != null) ...[
-                    const SizedBox(width: 8),
-                    trailing!,
-                  ],
+                      if (trailing != null) ...[
+                        const SizedBox(width: 8),
+                        trailing!,
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  child,
                 ],
               ),
-              const SizedBox(height: 14),
-            ],
-            child,
-          ],
-        ),
       ),
     );
 
