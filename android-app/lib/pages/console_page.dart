@@ -228,6 +228,7 @@ class _ConsolePageState extends State<ConsolePage> {
                                 text: TextSpan(
                                   style: const TextStyle(
                                     fontFamily: 'monospace',
+                                    fontFamilyFallback: ['Roboto'],
                                     fontSize: 12,
                                     height: 1.44,
                                     color: Color(0xFFE5EAF2),
@@ -328,7 +329,11 @@ class _ConsolePageState extends State<ConsolePage> {
                             controller: _cmdCtrl,
                             textInputAction: TextInputAction.send,
                             onSubmitted: (_) => _sendCommand(),
-                            style: const TextStyle(fontFamily: 'monospace', fontSize: 14),
+                            style: const TextStyle(
+                              fontFamily: 'monospace',
+                              fontFamilyFallback: ['Roboto'],
+                              fontSize: 14,
+                            ),
                             decoration: const InputDecoration(
                               filled: false,
                               isCollapsed: true,

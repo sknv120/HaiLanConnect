@@ -566,20 +566,20 @@ class _SparklineMetricTile extends StatelessWidget {
       padding: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
       child: SizedBox(
-        height: 132,
+        height: 144,
         child: Stack(
           children: [
-            // Full-bleed live tranquil sparkline hugging the bottom half
+            // Full-bleed live tranquil sparkline hugging the unobstructed bottom band
             Positioned(
               left: 0,
               right: 0,
               bottom: 0,
               child: MetricLineChart(
-                height: 62,
+                height: 54,
                 minY: 0,
                 maxY: 100,
                 strokeWidth: 2.0,
-                fillAlpha: 0.16,
+                fillAlpha: 0.18,
                 bleed: true,
                 series: [
                   ChartSeries(
@@ -590,7 +590,7 @@ class _SparklineMetricTile extends StatelessWidget {
                 ],
               ),
             ),
-            // Foreground typography
+            // Foreground typography stacked cleanly above the sparkline
             Padding(
               padding: const EdgeInsets.fromLTRB(14, 13, 14, 12),
               child: Column(
@@ -617,7 +617,7 @@ class _SparklineMetricTile extends StatelessWidget {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 5),
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerLeft,
@@ -638,7 +638,7 @@ class _SparklineMetricTile extends StatelessWidget {
                       ],
                     ),
                   ),
-                  const Spacer(),
+                  const SizedBox(height: 3),
                   Text(
                     subtitle,
                     maxLines: 1,
@@ -701,26 +701,27 @@ class _CompactBentoBlock extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 8),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              Flexible(
-                child: Text(
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Text(
                   value,
                   maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: FlText.title2(context),
                 ),
-              ),
-              if (unit != null) ...[
-                const SizedBox(width: 4),
-                Text(
-                  unit!,
-                  style: FlText.footnote(context, emphasized: true),
-                ),
+                if (unit != null) ...[
+                  const SizedBox(width: 4),
+                  Text(
+                    unit!,
+                    style: FlText.footnote(context, emphasized: true),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
           const SizedBox(height: 6),
           if (pill != null) ...[

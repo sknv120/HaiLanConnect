@@ -210,8 +210,8 @@ abstract final class FlShadows {
   ];
 
   static final List<BoxShadow> dockLight = [
-    _s(0x12, 2, 6),
-    _s(0x20, 12, 30, -4),
+    _s(0x0B, 1.5, 5),
+    _s(0x13, 8, 24, -4),
   ];
 
   static final List<BoxShadow> dockDark = [
