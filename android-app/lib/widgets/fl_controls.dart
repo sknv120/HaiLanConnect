@@ -479,6 +479,7 @@ class _FlSwitchState extends State<FlSwitch> with TickerProviderStateMixin {
               ? LiquidGlassPane(
                   style: LiquidGlassStyle.lens(scheme).scale(press),
                   borderRadius: FlCorner.full,
+                  holdPadding: 14.0,
                   shadows: FlShadows.lens(context)
                       .map(
                         (s) => BoxShadow(

@@ -426,19 +426,23 @@ class _BreathingDotState extends State<_BreathingDot>
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _ctrl,
-      builder: (_, __) {
-        final t = Curves.easeInOut.transform(_ctrl.value);
-        return Container(
-          width: 6.5,
-          height: 6.5,
-          decoration: BoxDecoration(
-            color: widget.color.withValues(alpha: 0.55 + 0.45 * t),
-            shape: BoxShape.circle,
-          ),
-        );
-      },
+    // Isolate 120Hz breathing opacity repaint to its own layer so it never invalidates
+    // the parent card's PictureLayer or forces idle glass atlas re-captures!
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _ctrl,
+        builder: (_, __) {
+          final t = Curves.easeInOut.transform(_ctrl.value);
+          return Container(
+            width: 6.5,
+            height: 6.5,
+            decoration: BoxDecoration(
+              color: widget.color.withValues(alpha: 0.55 + 0.45 * t),
+              shape: BoxShape.circle,
+            ),
+          );
+        },
+      ),
     );
   }
 }

@@ -101,6 +101,42 @@ jobs:
         working-directory: android-app
         run: flutter analyze --no-fatal-infos
 
+      - name: Render Connected Preview Screenshots (Demo Mode)
+        working-directory: android-app
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-noto-cjk fonts-dejavu-core python3-fonttools
+          mkdir -p /tmp/preview_fonts
+          python3 - <<'PY'
+          from pathlib import Path
+          from fontTools.ttLib import TTCollection
+          for fname, dst in [
+              ("NotoSansCJK-Regular.ttc", "/tmp/preview_fonts/NotoSansSC-Regular.otf"),
+              ("NotoSansCJK-Bold.ttc", "/tmp/preview_fonts/NotoSansSC-Bold.otf"),
+          ]:
+              matches = list(Path("/usr/share/fonts").rglob(fname))
+              if not matches:
+                  raise FileNotFoundError(f"Missing {fname} under /usr/share/fonts")
+              ttc = TTCollection(str(matches[0]))
+              chosen = ttc.fonts[0]
+              for f in ttc.fonts:
+                  names = " ".join(str(r) for r in f["name"].names)
+                  if "CJKsc" in names or "CJK SC" in names:
+                      chosen = f
+                      break
+              chosen.save(dst)
+              print(f"Extracted {matches[0]} -> {dst}")
+          PY
+          export FLUTTER_ROOT="$(dirname "$(dirname "$(which flutter)")")"
+          flutter test --update-goldens --dart-define=GENERATE_PREVIEWS=true test/preview_golden_test.dart
+
+      - name: Upload Connected Preview Screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: LianJie-Connected-Previews
+          path: android-app/test/previews/*.png
+          if-no-files-found: error
+
       - name: Build Release APK (Universal)
         working-directory: android-app
         run: flutter build apk --release

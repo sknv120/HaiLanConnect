@@ -13,6 +13,7 @@ import '../models/server_profile.dart';
 import '../models/system_metrics.dart';
 import '../theme/flclash_theme.dart';
 import 'api_client.dart';
+import 'demo_bridge_client.dart';
 
 enum BridgeConnectionState {
   disconnected,
@@ -52,9 +53,12 @@ class BridgeController extends ChangeNotifier {
   BridgeConnectionState connectionState = BridgeConnectionState.disconnected;
   String? lastError;
   int? wsLatencyMs;
+  bool isDemoMode = false;
   bool _shouldStayConnected = false;
   int _reconnectAttempts = 0;
 
+  DemoBridgeApiClient? _demoClient;
+  Timer? _demoTimer;
   WebSocketChannel? _channel;
   StreamSubscription? _wsSub;
   Timer? _pingTimer;
@@ -83,6 +87,7 @@ class BridgeController extends ChangeNotifier {
       FlClashTheme.presets[seedColorIndex.clamp(0, FlClashTheme.presets.length - 1)].color;
 
   ServerProfile? get activeProfile {
+    if (isDemoMode) return DemoBridgeApiClient.demoProfile;
     if (profiles.isEmpty) return null;
     if (activeProfileId != null) {
       for (final p in profiles) {
@@ -93,6 +98,7 @@ class BridgeController extends ChangeNotifier {
   }
 
   BridgeApiClient? get apiClient {
+    if (isDemoMode && _demoClient != null) return _demoClient;
     final p = activeProfile;
     if (p == null) return null;
     return BridgeApiClient(p);
@@ -190,6 +196,9 @@ class BridgeController extends ChangeNotifier {
   }
 
   Future<void> saveProfile(ServerProfile profile, {bool selectAfterSave = true}) async {
+    if (isDemoMode && selectAfterSave) {
+      _stopDemoInternal();
+    }
     final idx = profiles.indexWhere((p) => p.id == profile.id);
     if (idx >= 0) {
       profiles[idx] = profile;
@@ -211,7 +220,9 @@ class BridgeController extends ChangeNotifier {
     final wasActive = activeProfileId == id;
     profiles.removeWhere((p) => p.id == id);
     if (wasActive) {
-      disconnect();
+      if (!isDemoMode) {
+        disconnect();
+      }
       activeProfileId = profiles.isNotEmpty ? profiles.first.id : null;
     }
     await _persistProfiles();
@@ -219,6 +230,9 @@ class BridgeController extends ChangeNotifier {
   }
 
   Future<void> selectProfile(String id, {bool autoConnect = true}) async {
+    if (isDemoMode) {
+      _stopDemoInternal();
+    }
     if (activeProfileId == id && isConnected) return;
     activeProfileId = id;
     await _persistProfiles();
@@ -256,7 +270,93 @@ class BridgeController extends ChangeNotifier {
     lastError = null;
   }
 
+  bool _inDemoTick = false;
+
+  Future<void> enterDemoMode({bool startTimers = true}) async {
+    _shouldStayConnected = false;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    _cleanupSocketOnly();
+    _demoTimer?.cancel();
+    _demoTimer = null;
+
+    _resetServerData();
+    isDemoMode = true;
+    final demo = DemoBridgeApiClient(
+      onLogGenerated: (entry) {
+        consoleLogs.add(entry);
+        if (consoleLogs.length > _maxConsoleLogs) {
+          consoleLogs.removeAt(0);
+        }
+        if (!_inDemoTick) {
+          notifyListeners();
+        }
+      },
+    );
+    _demoClient = demo;
+
+    connectionState = BridgeConnectionState.connected;
+    wsLatencyMs = 21;
+    lastError = null;
+
+    metricHistory
+      ..clear()
+      ..addAll(demo.generateInitialHistory());
+    overview = demo.buildOverview(advanceTick: false);
+
+    final fetchedPlayers = await demo.fetchPlayers();
+    final fetchedEconomy = await demo.fetchEconomyTop(limit: 50);
+    final fetchedGroups = await demo.fetchLuckPermsGroups();
+    final fetchedHistory = await demo.fetchConsoleHistory(limit: 200);
+
+    // Guard against rapid exitDemoMode()/dispose() while awaits were in flight
+    if (!isDemoMode || !identical(_demoClient, demo)) return;
+
+    playersOverview = fetchedPlayers;
+    economyTop = fetchedEconomy;
+    luckPermsGroups = fetchedGroups;
+    consoleLogs
+      ..clear()
+      ..addAll(fetchedHistory);
+
+    notifyListeners();
+
+    if (startTimers) {
+      _demoTimer = Timer.periodic(const Duration(milliseconds: 1500), (_) {
+        if (!isDemoMode || !identical(_demoClient, demo)) return;
+        _inDemoTick = true;
+        try {
+          _applyOverview(demo.buildOverview(advanceTick: true));
+          wsLatencyMs = demo.nextSimulatedLatencyMs();
+          demo.maybeEmitAmbientLog();
+        } finally {
+          _inDemoTick = false;
+        }
+        notifyListeners();
+      });
+    }
+  }
+
+  void _stopDemoInternal() {
+    _demoTimer?.cancel();
+    _demoTimer = null;
+    isDemoMode = false;
+    _demoClient = null;
+  }
+
+  void exitDemoMode() {
+    if (!isDemoMode) return;
+    _stopDemoInternal();
+    _resetServerData();
+    connectionState = BridgeConnectionState.disconnected;
+    notifyListeners();
+  }
+
   Future<void> toggleConnection() async {
+    if (isDemoMode) {
+      exitDemoMode();
+      return;
+    }
     if (isActive) {
       disconnect();
     } else {
@@ -265,6 +365,9 @@ class BridgeController extends ChangeNotifier {
   }
 
   Future<void> connect() async {
+    if (isDemoMode) {
+      _stopDemoInternal();
+    }
     final profile = activeProfile;
     if (profile == null) {
       lastError = '请先在“配置”页面添加服务器节点';
@@ -572,6 +675,7 @@ class BridgeController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _demoTimer?.cancel();
     _reconnectTimer?.cancel();
     _cleanupSocketOnly();
     appearanceRevision.dispose();

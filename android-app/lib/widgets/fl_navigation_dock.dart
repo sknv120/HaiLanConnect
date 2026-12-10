@@ -69,6 +69,8 @@ class FlNavigationDock extends StatefulWidget {
 
 class _FlNavigationDockState extends State<FlNavigationDock>
     with TickerProviderStateMixin {
+  static const Object _dockGroup = Object();
+
   static final _travelSpring = SpringDescription.withDurationAndBounce(
     duration: const Duration(milliseconds: 420),
     bounce: 0.16,
@@ -303,6 +305,8 @@ class _FlNavigationDockState extends State<FlNavigationDock>
                                 borderRadius: FlCorner.full,
                                 shadows: FlShadows.dock(context),
                                 interactiveGlow: true,
+                                group: _dockGroup,
+                                holdPadding: 16.0,
                                 child: const SizedBox.expand(),
                               ),
                             ),
@@ -337,7 +341,7 @@ class _FlNavigationDockState extends State<FlNavigationDock>
                               ),
                             ),
 
-                            // 4. Lifted Liquid Glass Magnifying Droplet Lens (eased via style.scale(lift), no OpacityLayer!)
+                            // 4. Lifted Liquid Glass Magnifying Droplet Lens (Level 1 over dock, held bounds = zero churn!)
                             if (glassOn && lift > 0.02)
                               Positioned.fromRect(
                                 rect: lensRect,
@@ -346,6 +350,12 @@ class _FlNavigationDockState extends State<FlNavigationDock>
                                   borderRadius: FlCorner.full,
                                   shadows: _scaleShadows(FlShadows.lens(context), lift.clamp(0.0, 1.0)),
                                   interactiveGlow: false,
+                                  holdRect: Rect.fromLTWH(
+                                    -lensLeft - 20.0,
+                                    -lensTop - 20.0,
+                                    barWidth + 40.0,
+                                    FlNavigationDock.barHeight + 40.0,
+                                  ),
                                   child: const SizedBox.expand(),
                                 ),
                               ),

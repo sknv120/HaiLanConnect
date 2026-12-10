@@ -56,31 +56,64 @@ class DashboardPage extends StatelessWidget {
                         .copyWith(height: 1.55),
                   ),
                   const SizedBox(height: 16),
-                  ElasticPress(
-                    onTap: () => onSwitchTab(3),
-                    child: Container(
-                      height: 44,
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
-                      decoration: ShapeDecoration(
-                        color: scheme.primary,
-                        shape: FlShape.full,
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.add_link_rounded, size: 19, color: scheme.onPrimary),
-                          const SizedBox(width: 8),
-                          Text(
-                            '前往配置节点',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                              color: scheme.onPrimary,
-                            ),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: [
+                      ElasticPress(
+                        onTap: () => controller.enterDemoMode(),
+                        child: Container(
+                          height: 44,
+                          padding: const EdgeInsets.symmetric(horizontal: 18),
+                          decoration: ShapeDecoration(
+                            color: scheme.primary,
+                            shape: FlShape.full,
                           ),
-                        ],
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.play_circle_outline_rounded,
+                                  size: 19, color: scheme.onPrimary),
+                              const SizedBox(width: 8),
+                              Text(
+                                '体验演示模式',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  color: scheme.onPrimary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
-                    ),
+                      ElasticPress(
+                        onTap: () => onSwitchTab(3),
+                        child: Container(
+                          height: 44,
+                          padding: const EdgeInsets.symmetric(horizontal: 18),
+                          decoration: ShapeDecoration(
+                            color: FlSurfaceLevel.block.colorOf(scheme),
+                            shape: FlShape.full,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.add_link_rounded, size: 19, color: scheme.onSurface),
+                              const SizedBox(width: 8),
+                              Text(
+                                '配置服务器节点',
+                                style: FlText.subheadline(
+                                  context,
+                                  emphasized: true,
+                                  color: scheme.onSurface,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -400,8 +433,10 @@ class DashboardPage extends StatelessWidget {
     final (String label, FlPillTone tone, bool pulse) =
         switch (controller.connectionState) {
       BridgeConnectionState.connected => (
-          controller.wsLatencyMs != null ? '已连接 · ${controller.wsLatencyMs}ms' : '已连接',
-          FlPillTone.ok,
+          controller.isDemoMode
+              ? '演示 · ${controller.wsLatencyMs ?? 21}ms'
+              : (controller.wsLatencyMs != null ? '已连接 · ${controller.wsLatencyMs}ms' : '已连接'),
+          controller.isDemoMode ? FlPillTone.primary : FlPillTone.ok,
           true,
         ),
       BridgeConnectionState.connecting => ('连接中', FlPillTone.primary, true),

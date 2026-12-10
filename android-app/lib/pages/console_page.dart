@@ -306,6 +306,7 @@ class _ConsolePageState extends State<ConsolePage> {
                 child: LiquidGlassPane(
                   style: LiquidGlassStyle.regular(scheme),
                   borderRadius: FlCorner.full,
+                  holdPadding: 8.0,
                   shadows: FlShadows.dock(context),
                   padding: const EdgeInsets.symmetric(horizontal: 14),
                   child: SizedBox(

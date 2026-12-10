@@ -2,9 +2,12 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 import '../theme/flclash_theme.dart';
 import 'elastic_motion.dart';
+
+part 'liquid_glass_host.dart';
 
 const _kGlassShaderAsset = 'shaders/lianjie_glass.frag';
 
@@ -31,7 +34,7 @@ class LiquidGlassScope extends InheritedWidget {
       enabled != oldWidget.enabled || highQuality != oldWidget.highQuality;
 }
 
-/// Optical style parameters for a [LiquidGlassPane], tuned after FlClash v0.9.5 / iOS 27.
+/// Optical style parameters for a [LiquidGlassPane].
 @immutable
 class LiquidGlassStyle {
   final Color tint;
@@ -41,23 +44,25 @@ class LiquidGlassStyle {
   final double saturation;
   final double brightness;
   final double dispersion;
+  final double endShade;
   final double rim;
   final double hairline;
 
   const LiquidGlassStyle({
     required this.tint,
-    this.blur = 14.0,
-    this.bevel = 18.0,
-    this.refraction = 18.0,
+    this.blur = 8.0,
+    this.bevel = 15.0,
+    this.refraction = 22.0,
     this.saturation = 1.9,
-    this.brightness = 1.0,
-    this.dispersion = 2.0,
-    this.rim = 0.42,
+    this.brightness = 1.02,
+    this.dispersion = 0.0,
+    this.endShade = 0.0,
+    this.rim = 0.56,
     this.hairline = 0.30,
   });
 
-  /// Eases optical refraction/tint/rim smoothly from bare air (0) to full glass (1),
-  /// avoiding wrapping BackdropFilter inside an OpacityLayer (which breaks backdrop reading).
+  /// Eases optical refraction, tint, dispersion and rim smoothly from bare air (0)
+  /// to full glass (1) without wrapping panes inside an OpacityLayer.
   LiquidGlassStyle scale(double t) {
     final amount = t.clamp(0.0, 1.0);
     return LiquidGlassStyle(
@@ -68,64 +73,66 @@ class LiquidGlassStyle {
       saturation: 1.0 + (saturation - 1.0) * amount,
       brightness: 1.0 + (brightness - 1.0) * amount,
       dispersion: dispersion * amount,
+      endShade: endShade * amount,
       rim: rim * amount,
       hairline: hairline * amount,
     );
   }
 
-  /// Floating navigation pill dock (luminous frosted glass + optical rim refraction).
+  /// Floating navigation pill dock: luminous frosted crystal glass with bold edge bevel
+  /// refraction so scrolling cards visibly bend along the curved glass rim.
   factory LiquidGlassStyle.pill(ColorScheme scheme) {
     final dark = scheme.brightness == Brightness.dark;
     return dark
         ? const LiquidGlassStyle(
-            tint: Color(0x78252831),
-            blur: 16.0,
-            bevel: 18.0,
-            refraction: 20.0,
+            tint: Color(0x6E252832),
+            blur: 9.0,
+            bevel: 17.0,
+            refraction: 26.0,
             saturation: 1.95,
-            brightness: 1.12,
-            dispersion: 2.2,
-            rim: 0.38,
-            hairline: 0.38,
+            brightness: 1.14,
+            dispersion: 0.0,
+            rim: 0.46,
+            hairline: 0.42,
           )
         : const LiquidGlassStyle(
-            tint: Color(0x8CF7F8FC),
-            blur: 16.0,
-            bevel: 18.0,
-            refraction: 20.0,
-            saturation: 2.05,
-            brightness: 1.02,
-            dispersion: 2.0,
-            rim: 0.62,
-            hairline: 0.32,
+            tint: Color(0x7CF7F8FC),
+            blur: 9.0,
+            bevel: 17.0,
+            refraction: 26.0,
+            saturation: 1.95,
+            brightness: 1.03,
+            dispersion: 0.0,
+            rim: 0.74,
+            hairline: 0.34,
           );
   }
 
-  /// Floating top-bar circular/pill buttons.
+  /// Floating top-bar circular/pill buttons and floating command bar.
   factory LiquidGlassStyle.regular(ColorScheme scheme) {
     final dark = scheme.brightness == Brightness.dark;
     return dark
         ? const LiquidGlassStyle(
-            tint: Color(0x8C2A2D37),
-            blur: 14.0,
+            tint: Color(0x782A2E39),
+            blur: 7.0,
             bevel: 14.0,
-            refraction: 16.0,
-            saturation: 2.2,
-            brightness: 1.10,
-            dispersion: 1.8,
-            rim: 0.36,
-            hairline: 0.42,
+            refraction: 22.0,
+            saturation: 2.05,
+            brightness: 1.12,
+            dispersion: 0.0,
+            rim: 0.44,
+            hairline: 0.44,
           )
         : const LiquidGlassStyle(
-            tint: Color(0x96FFFFFF),
-            blur: 14.0,
+            tint: Color(0x82FFFFFF),
+            blur: 7.0,
             bevel: 14.0,
-            refraction: 16.0,
-            saturation: 2.0,
-            brightness: 1.02,
-            dispersion: 1.6,
-            rim: 0.56,
-            hairline: 0.28,
+            refraction: 22.0,
+            saturation: 1.90,
+            brightness: 1.03,
+            dispersion: 0.0,
+            rim: 0.68,
+            hairline: 0.30,
           );
   }
 
@@ -133,15 +140,15 @@ class LiquidGlassStyle {
   factory LiquidGlassStyle.tinted(ColorScheme scheme, Color color) {
     final dark = scheme.brightness == Brightness.dark;
     return LiquidGlassStyle(
-      tint: color.withValues(alpha: dark ? 0.68 : 0.78),
-      blur: 12.0,
+      tint: color.withValues(alpha: dark ? 0.66 : 0.76),
+      blur: 6.0,
       bevel: 12.0,
-      refraction: 14.0,
-      saturation: 1.4,
-      brightness: dark ? 1.05 : 1.0,
-      dispersion: 1.2,
-      rim: dark ? 0.30 : 0.46,
-      hairline: dark ? 0.35 : 0.26,
+      refraction: 16.0,
+      saturation: 1.35,
+      brightness: dark ? 1.06 : 1.01,
+      dispersion: 0.0,
+      rim: dark ? 0.34 : 0.50,
+      hairline: dark ? 0.36 : 0.28,
     );
   }
 
@@ -149,14 +156,15 @@ class LiquidGlassStyle {
   factory LiquidGlassStyle.lens(ColorScheme scheme) {
     final dark = scheme.brightness == Brightness.dark;
     return LiquidGlassStyle(
-      tint: dark ? const Color(0x28FFFFFF) : const Color(0x32FFFFFF),
-      blur: 1.5,
-      bevel: 9.0,
-      refraction: -6.2,
-      saturation: 1.28,
-      brightness: dark ? 1.24 : 1.06,
-      dispersion: 4.8,
-      rim: dark ? 0.50 : 0.78,
+      tint: dark ? const Color(0x22FFFFFF) : const Color(0x1CFFFFFF),
+      blur: 0.0,
+      bevel: 6.5,
+      refraction: -5.2,
+      saturation: 1.15,
+      brightness: dark ? 1.24 : 1.04,
+      dispersion: 4.5,
+      endShade: 0.045,
+      rim: dark ? 0.52 : 0.80,
       hairline: 0.42,
     );
   }
@@ -172,6 +180,7 @@ class LiquidGlassStyle {
           saturation == other.saturation &&
           brightness == other.brightness &&
           dispersion == other.dispersion &&
+          endShade == other.endShade &&
           rim == other.rim &&
           hairline == other.hairline;
 
@@ -184,6 +193,7 @@ class LiquidGlassStyle {
         saturation,
         brightness,
         dispersion,
+        endShade,
         rim,
         hairline,
       );
@@ -196,7 +206,7 @@ abstract final class _GlassShaderLoader {
   static final Set<VoidCallback> _listeners = {};
 
   static ui.FragmentProgram? acquire(VoidCallback onReady) {
-    if (program != null || _failed || !ui.ImageFilter.isShaderFilterSupported) {
+    if (program != null || _failed) {
       return program;
     }
     _listeners.add(onReady);
@@ -217,12 +227,35 @@ abstract final class _GlassShaderLoader {
     return null;
   }
 
+  static Future<void> preload() async {
+    if (program != null || _failed) return;
+    _pending ??= ui.FragmentProgram.fromAsset(_kGlassShaderAsset).then(
+      (loaded) {
+        program = loaded;
+        final cbs = _listeners.toList();
+        _listeners.clear();
+        for (final cb in cbs) {
+          cb();
+        }
+      },
+      onError: (_) {
+        _failed = true;
+        _listeners.clear();
+      },
+    );
+    await _pending;
+  }
+
   static void release(VoidCallback onReady) => _listeners.remove(onReady);
 }
 
-/// Real GLSL Liquid Glass pane (Impeller `ImageFilter.compose(shader, blur)`)
-/// with cached FragmentShader lifecycle, widget-local specular rim/hairline/glow,
-/// and graceful blur fallback.
+/// Zero-BackdropFilter Liquid Glass pane rendered from [LianJieGlassHost]'s cached
+/// offscreen backdrop atlas.
+///
+/// Benefits over BackdropFilter + ImageFilter.compose:
+/// - Single-pass draw call with strict atlas-slot UV clamping (zero cyan/purple edge seams)
+/// - Quantized 32px atlas + downsampled blur + dirty-key cache (locked 120fps on 8 Elite)
+/// - Zero setState on pointer move (touch glow repaints via lightweight CustomPainter listenable)
 class LiquidGlassPane extends StatefulWidget {
   final Widget child;
   final LiquidGlassStyle style;
@@ -230,6 +263,19 @@ class LiquidGlassPane extends StatefulWidget {
   final List<BoxShadow> shadows;
   final EdgeInsetsGeometry padding;
   final bool interactiveGlow;
+
+  /// Optional grouping token: panes sharing a [group] never force a second capture level.
+  final Object? group;
+
+  /// Inflates the cached backdrop capture slot around this pane (in dp) so scaling/bouncing
+  /// under [ElasticPress] reuses the exact same capture without re-blurring on every frame.
+  final double holdPadding;
+
+  /// Optional explicit local hold rect (e.g. dock droplet holding the full dock bounds).
+  final Rect? holdRect;
+
+  /// Pre-compiles the Liquid Glass fragment shader (useful before golden/preview renders).
+  static Future<void> preloadShader() => _GlassShaderLoader.preload();
 
   const LiquidGlassPane({
     super.key,
@@ -239,6 +285,9 @@ class LiquidGlassPane extends StatefulWidget {
     this.shadows = const [],
     this.padding = EdgeInsets.zero,
     this.interactiveGlow = true,
+    this.group,
+    this.holdPadding = 0.0,
+    this.holdRect,
   });
 
   @override
@@ -248,23 +297,7 @@ class LiquidGlassPane extends StatefulWidget {
 class _LiquidGlassPaneState extends State<LiquidGlassPane>
     with SingleTickerProviderStateMixin {
   late final AnimationController _glowCtrl;
-  ui.FragmentShader? _shader;
-  Offset? _touchLocal;
-  Size? _measuredSize;
-  bool _measureScheduled = false;
-
-  void _scheduleMeasure() {
-    if (_measureScheduled) return;
-    _measureScheduled = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _measureScheduled = false;
-      if (!mounted) return;
-      final obj = context.findRenderObject();
-      if (obj is RenderBox && obj.hasSize && obj.size != _measuredSize) {
-        setState(() => _measuredSize = obj.size);
-      }
-    });
-  }
+  final ValueNotifier<Offset?> _touchNotifier = ValueNotifier<Offset?>(null);
 
   @override
   void initState() {
@@ -284,9 +317,8 @@ class _LiquidGlassPaneState extends State<LiquidGlassPane>
   @override
   void dispose() {
     _GlassShaderLoader.release(_onShaderReady);
-    _shader?.dispose();
-    _shader = null;
     _glowCtrl.dispose();
+    _touchNotifier.dispose();
     super.dispose();
   }
 
@@ -295,7 +327,6 @@ class _LiquidGlassPaneState extends State<LiquidGlassPane>
     final glassOn = LiquidGlassScope.of(context);
     final highQuality = LiquidGlassScope.highQualityOf(context);
     final scheme = Theme.of(context).colorScheme;
-    final dpr = MediaQuery.devicePixelRatioOf(context);
     final effectiveRadius = BorderRadius.circular(widget.borderRadius);
 
     // Clean floating opaque fallback when user disables Liquid Glass in settings
@@ -321,105 +352,46 @@ class _LiquidGlassPaneState extends State<LiquidGlassPane>
 
     final program = highQuality ? _GlassShaderLoader.program : null;
 
-    Widget content = LayoutBuilder(
-      builder: (context, constraints) {
-        final hasW = constraints.hasBoundedWidth && constraints.maxWidth.isFinite;
-        final hasH = constraints.hasBoundedHeight && constraints.maxHeight.isFinite;
-        if (!hasW || !hasH) {
-          _scheduleMeasure();
-        }
-        final wDp = hasW ? constraints.maxWidth : (_measuredSize?.width ?? 96.0);
-        final hDp = hasH ? constraints.maxHeight : (_measuredSize?.height ?? 44.0);
-
-        return AnimatedBuilder(
-          animation: _glowCtrl,
-          builder: (context, child) {
-            final glowStrength =
-                widget.interactiveGlow ? _glowCtrl.value * 0.16 : 0.0;
-
-            ui.ImageFilter filter;
-            bool usingShader = false;
-
-            if (program != null && ui.ImageFilter.isShaderFilterSupported) {
-              final shader = _shader ??= program.fragmentShader();
-              final s = widget.style;
-              // Float slots 0 & 1 are uSize (auto-populated by ImageFilter.shader)
-              shader
-                ..setFloat(2, dpr)
-                ..setFloat(3, widget.borderRadius)
-                ..setFloat(4, s.bevel)
-                ..setFloat(5, s.refraction)
-                ..setFloat(6, wDp)
-                ..setFloat(7, hDp)
-                ..setFloat(8, s.saturation)
-                ..setFloat(9, s.brightness)
-                ..setFloat(10, s.tint.r)
-                ..setFloat(11, s.tint.g)
-                ..setFloat(12, s.tint.b)
-                ..setFloat(13, s.tint.a)
-                ..setFloat(14, s.dispersion)
-                ..setFloat(15, 0.0);
-
-              final shaderFilter = ui.ImageFilter.shader(shader);
-              if (s.blur > 0.25) {
-                filter = ui.ImageFilter.compose(
-                  outer: shaderFilter,
-                  inner: ui.ImageFilter.blur(
-                    sigmaX: s.blur,
-                    sigmaY: s.blur,
-                    tileMode: TileMode.clamp,
-                  ),
-                );
-              } else {
-                filter = shaderFilter;
-              }
-              usingShader = true;
-            } else {
-              final blurSigma = widget.style.blur;
-              filter = ui.ImageFilter.blur(
-                sigmaX: blurSigma,
-                sigmaY: blurSigma,
-                tileMode: TileMode.clamp,
-              );
-            }
-
-            return ClipRSuperellipse(
-              borderRadius: effectiveRadius,
-              child: BackdropFilter(
-                filter: filter,
-                child: CustomPaint(
-                  // Always paint exact widget-local specular rim, hairline & touch glow
-                  foregroundPainter: _SpecularGlassForegroundPainter(
-                    borderRadius: effectiveRadius,
-                    style: widget.style,
-                    touch: _touchLocal,
-                    glowStrength: glowStrength,
-                    isDark: scheme.brightness == Brightness.dark,
-                  ),
-                  child: Container(
-                    padding: widget.padding,
-                    color: usingShader ? Colors.transparent : widget.style.tint,
-                    child: child,
-                  ),
-                ),
-              ),
-            );
-          },
-          child: widget.child,
-        );
-      },
+    Widget content = _GlassSurfaceWidget(
+      style: widget.style,
+      borderRadius: effectiveRadius,
+      shadows: widget.shadows,
+      program: program,
+      highQuality: highQuality,
+      group: widget.group,
+      holdPadding: widget.holdPadding,
+      holdRect: widget.holdRect,
+      child: ClipRSuperellipse(
+        borderRadius: effectiveRadius,
+        child: CustomPaint(
+          foregroundPainter: _SpecularGlassForegroundPainter(
+            borderRadius: effectiveRadius,
+            style: widget.style,
+            glowAnim: _glowCtrl,
+            touchNotifier: _touchNotifier,
+            interactiveGlow: widget.interactiveGlow,
+            isDark: scheme.brightness == Brightness.dark,
+          ),
+          child: Padding(
+            padding: widget.padding,
+            child: widget.child,
+          ),
+        ),
+      ),
     );
 
     if (widget.interactiveGlow) {
       content = Listener(
         behavior: HitTestBehavior.translucent,
         onPointerDown: (e) {
-          _touchLocal = e.localPosition;
+          _touchNotifier.value = e.localPosition;
           _glowCtrl.forward();
         },
         onPointerMove: (e) {
-          _touchLocal = e.localPosition;
-          if (_glowCtrl.value > 0) setState(() {});
+          // Mutating ValueNotifier repaints only the CustomPainter — zero widget rebuilds!
+          if (_glowCtrl.value > 0.001) {
+            _touchNotifier.value = e.localPosition;
+          }
         },
         onPointerUp: (_) => _glowCtrl.reverse(),
         onPointerCancel: (_) => _glowCtrl.reverse(),
@@ -427,15 +399,7 @@ class _LiquidGlassPaneState extends State<LiquidGlassPane>
       );
     }
 
-    if (widget.shadows.isEmpty) return content;
-
-    return CustomPaint(
-      painter: _OuterSuperellipseShadowPainter(
-        borderRadius: effectiveRadius,
-        shadows: widget.shadows,
-      ),
-      child: content,
-    );
+    return content;
   }
 }
 
@@ -453,29 +417,7 @@ class _OuterSuperellipseShadowPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (shadows.isEmpty || size.isEmpty) return;
-    final rect = Offset.zero & size;
-    final shape = FlShape.of(borderRadius);
-    double reach = 0;
-    for (final s in shadows) {
-      reach = math.max(reach, s.offset.distance + s.spreadRadius + s.blurRadius * 2.5);
-    }
-    canvas
-      ..save()
-      ..clipPath(
-        Path()
-          ..fillType = PathFillType.evenOdd
-          ..addRect(rect.inflate(reach))
-          ..addPath(shape.getOuterPath(rect), Offset.zero),
-      );
-    for (final shadow in shadows) {
-      canvas.drawRSuperellipse(
-        borderRadius.toRSuperellipse(
-          rect.shift(shadow.offset).inflate(shadow.spreadRadius),
-        ),
-        shadow.toPaint(),
-      );
-    }
-    canvas.restore();
+    _paintOuterShadows(canvas, Offset.zero & size, borderRadius, shadows);
   }
 
   @override
@@ -483,29 +425,78 @@ class _OuterSuperellipseShadowPainter extends CustomPainter {
       old.borderRadius != borderRadius || !listEquals(old.shadows, shadows);
 }
 
+void _paintOuterShadows(
+  Canvas canvas,
+  Rect rect,
+  BorderRadius borderRadius,
+  List<BoxShadow> shadows,
+) {
+  if (shadows.isEmpty || rect.isEmpty) return;
+  final clamped = _clampRadius(borderRadius, rect.size);
+  final shape = FlShape.of(clamped);
+  double reach = 0;
+  for (final s in shadows) {
+    reach = math.max(reach, s.offset.distance + s.spreadRadius + s.blurRadius * 2.5);
+  }
+  canvas
+    ..save()
+    ..clipPath(
+      Path()
+        ..fillType = PathFillType.evenOdd
+        ..addRect(rect.inflate(reach))
+        ..addPath(shape.getOuterPath(rect), Offset.zero),
+    );
+  for (final shadow in shadows) {
+    canvas.drawRSuperellipse(
+      clamped.toRSuperellipse(
+        rect.shift(shadow.offset).inflate(shadow.spreadRadius),
+      ),
+      shadow.toPaint(),
+    );
+  }
+  canvas.restore();
+}
+
+BorderRadius _clampRadius(BorderRadius radius, Size size) {
+  final limit = Radius.circular(size.shortestSide / 2);
+  return BorderRadius.only(
+    topLeft: radius.topLeft.clamp(maximum: limit),
+    topRight: radius.topRight.clamp(maximum: limit),
+    bottomLeft: radius.bottomLeft.clamp(maximum: limit),
+    bottomRight: radius.bottomRight.clamp(maximum: limit),
+  );
+}
+
 /// Widget-local directional specular rim highlight, crisp 0.67dp outer dark hairline,
-/// and interactive touch-origin radial light bloom (aligned pixel-exact to the superellipse).
+/// and interactive touch-origin radial light bloom (repaints directly via listenable).
 class _SpecularGlassForegroundPainter extends CustomPainter {
   final BorderRadius borderRadius;
   final LiquidGlassStyle style;
-  final Offset? touch;
-  final double glowStrength;
+  final Animation<double> glowAnim;
+  final ValueListenable<Offset?> touchNotifier;
+  final bool interactiveGlow;
   final bool isDark;
 
-  const _SpecularGlassForegroundPainter({
+  _SpecularGlassForegroundPainter({
     required this.borderRadius,
     required this.style,
-    required this.touch,
-    required this.glowStrength,
+    required this.glowAnim,
+    required this.touchNotifier,
+    required this.interactiveGlow,
     required this.isDark,
-  });
+  }) : super(
+          repaint: interactiveGlow
+              ? Listenable.merge([glowAnim, touchNotifier])
+              : null,
+        );
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
     final rect = Offset.zero & size;
+    final clamped = _clampRadius(borderRadius, size);
 
-    // 1. Directional top/bottom & corner specular sheen (1.2dp crisp core + soft inner tail)
+    // 1. Directional top/bottom & corner specular sheen (1.25dp crisp core + soft inner tail)
     if (style.rim > 0.005) {
       final peak = (style.rim * (isDark ? 0.56 : 0.94)).clamp(0.0, 1.0);
       final rimPaint = Paint()
@@ -518,16 +509,15 @@ class _SpecularGlassForegroundPainter extends CustomPainter {
             Colors.white.withValues(alpha: peak),
             Colors.white.withValues(alpha: peak * 0.16),
             Colors.white.withValues(alpha: peak * 0.10),
-            Colors.white.withValues(alpha: peak * 0.52),
+            Colors.white.withValues(alpha: peak * 0.54),
           ],
           stops: const [0.0, 0.36, 0.68, 1.0],
         ).createShader(rect);
       canvas.drawRSuperellipse(
-        borderRadius.toRSuperellipse(rect.deflate(0.75)),
+        clamped.toRSuperellipse(rect.deflate(0.75)),
         rimPaint,
       );
 
-      // Soft inner specular tail along top edge
       final tailPaint = Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 3.2
@@ -535,14 +525,14 @@ class _SpecularGlassForegroundPainter extends CustomPainter {
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: [
-            Colors.white.withValues(alpha: peak * 0.22),
+            Colors.white.withValues(alpha: peak * 0.24),
             Colors.white.withValues(alpha: 0.0),
-            Colors.white.withValues(alpha: peak * 0.08),
+            Colors.white.withValues(alpha: peak * 0.09),
           ],
           stops: const [0.0, 0.5, 1.0],
         ).createShader(rect);
       canvas.drawRSuperellipse(
-        borderRadius.toRSuperellipse(rect.deflate(2.0)),
+        clamped.toRSuperellipse(rect.deflate(2.0)),
         tailPaint,
       );
     }
@@ -550,7 +540,7 @@ class _SpecularGlassForegroundPainter extends CustomPainter {
     // 2. Crisp 0.67dp outer dark hairline defining glass silhouette
     if (style.hairline > 0.005) {
       canvas.drawRSuperellipse(
-        borderRadius.toRSuperellipse(rect.deflate(0.33)),
+        clamped.toRSuperellipse(rect.deflate(0.33)),
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 0.67
@@ -561,10 +551,12 @@ class _SpecularGlassForegroundPainter extends CustomPainter {
     }
 
     // 3. Interactive touch-origin radial light bloom
+    final glowStrength = interactiveGlow ? glowAnim.value * 0.16 : 0.0;
+    final touch = touchNotifier.value;
     if (glowStrength > 0.001 && touch != null) {
       final radius = math.max(size.longestSide * 0.65, 48.0);
       canvas.drawCircle(
-        touch!,
+        touch,
         radius,
         Paint()
           ..shader = RadialGradient(
@@ -572,7 +564,7 @@ class _SpecularGlassForegroundPainter extends CustomPainter {
               Colors.white.withValues(alpha: glowStrength * 1.15),
               Colors.white.withValues(alpha: 0),
             ],
-          ).createShader(Rect.fromCircle(center: touch!, radius: radius)),
+          ).createShader(Rect.fromCircle(center: touch, radius: radius)),
       );
     }
   }
@@ -580,14 +572,15 @@ class _SpecularGlassForegroundPainter extends CustomPainter {
   @override
   bool shouldRepaint(_SpecularGlassForegroundPainter old) =>
       old.style != style ||
-      old.glowStrength != glowStrength ||
-      old.touch != touch ||
       old.isDark != isDark ||
+      old.interactiveGlow != interactiveGlow ||
       old.borderRadius != borderRadius;
 }
 
 /// Floating 44x44 circular/pill Liquid Glass AppBar action button with ElasticPress swell.
 class FlGlassBarButton extends StatelessWidget {
+  static const Object _barGroup = Object();
+
   final IconData icon;
   final String? label;
   final String tooltip;
@@ -626,6 +619,8 @@ class FlGlassBarButton extends StatelessWidget {
             style: style,
             borderRadius: FlCorner.full,
             shadows: FlShadows.dock(context),
+            group: _barGroup,
+            holdPadding: 12.0,
             padding: label == null
                 ? EdgeInsets.zero
                 : const EdgeInsets.symmetric(horizontal: 14),

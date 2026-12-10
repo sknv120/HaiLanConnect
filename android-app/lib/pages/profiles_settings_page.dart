@@ -414,6 +414,27 @@ class ProfilesSettingsPage extends StatelessWidget {
             }).toList(),
           ),
 
+        const SizedBox(height: 14),
+        FlGroupedCard(
+          showShadow: true,
+          children: [
+            _SettingsSwitchRow(
+              icon: Icons.science_outlined,
+              title: '本地演示模式 (Demo)',
+              subtitle: '无需部署服务端，完整预览实时曲线、经济、权限组与控制台',
+              value: controller.isDemoMode,
+              onChanged: (enabled) {
+                if (enabled) {
+                  controller.enterDemoMode();
+                } else {
+                  controller.exitDemoMode();
+                }
+              },
+              showCookieIcon: controller.isDemoMode,
+            ),
+          ],
+        ),
+
         const SizedBox(height: 20),
 
         // 2. Liquid Glass & Visual Appearance Section (FlClash v0.9.5 Theme Controls)

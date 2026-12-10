@@ -13,8 +13,13 @@ import 'profiles_settings_page.dart';
 
 class HomeShell extends StatefulWidget {
   final BridgeController controller;
+  final int initialTab;
 
-  const HomeShell({super.key, required this.controller});
+  const HomeShell({
+    super.key,
+    required this.controller,
+    this.initialTab = 0,
+  });
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -47,13 +52,16 @@ class _HomeShellState extends State<HomeShell>
   ];
 
   late final AnimationController _switchAnim;
-  final List<bool> _mountedTabs = [true, false, false, false];
-  int _tabIndex = 0;
-  int _prevIndex = 0;
+  late final List<bool> _mountedTabs;
+  late int _tabIndex;
+  late int _prevIndex;
 
   @override
   void initState() {
     super.initState();
+    _tabIndex = widget.initialTab.clamp(0, _destinations.length - 1);
+    _prevIndex = _tabIndex;
+    _mountedTabs = List<bool>.generate(_destinations.length, (i) => i == _tabIndex);
     _switchAnim = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 220),
@@ -82,14 +90,38 @@ class _HomeShellState extends State<HomeShell>
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: widget.controller,
-      builder: (context, _) {
-        final scheme = Theme.of(context).colorScheme;
-        final ctrl = widget.controller;
-        final isWide = MediaQuery.sizeOf(context).width >= 720;
-        final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final scheme = Theme.of(context).colorScheme;
+    final ctrl = widget.controller;
+    final isWide = MediaQuery.sizeOf(context).width >= 720;
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final glassOn = LiquidGlassScope.of(context);
+    final highQuality = LiquidGlassScope.highQualityOf(context);
+    final pageBg = FlSurfaceLevel.page.colorOf(scheme);
 
+    final refreshButton = FlGlassBarButton(
+      icon: Icons.refresh_rounded,
+      tooltip: '刷新数据',
+      onTap: () {
+        if (_tabIndex == 0) {
+          ctrl.refreshOverview();
+          ctrl.refreshPlayers(silent: true);
+        } else if (_tabIndex == 1) {
+          ctrl.refreshPlayers(silent: false);
+          ctrl.refreshEconomy(silent: true);
+          ctrl.refreshLuckPermsGroups(silent: true);
+        } else if (_tabIndex == 2) {
+          ctrl.reloadConsoleHistory();
+        } else {
+          ctrl.refreshOverview();
+        }
+      },
+    );
+
+    // Only the live pages & status pill listen to controller ticks;
+    // the floating glass dock and refresh button stay completely untouched on log/metric frames!
+    final Widget crossFadeBody = ListenableBuilder(
+      listenable: ctrl,
+      builder: (context, _) {
         final pages = [
           DashboardPage(controller: ctrl, onSwitchTab: _switchTab),
           PlayersPage(controller: ctrl),
@@ -97,29 +129,7 @@ class _HomeShellState extends State<HomeShell>
           ProfilesSettingsPage(controller: ctrl),
         ];
 
-        final statusButton = _buildLiveStatusButton(context, ctrl);
-        final refreshButton = FlGlassBarButton(
-          icon: Icons.refresh_rounded,
-          tooltip: '刷新数据',
-          onTap: () {
-            if (_tabIndex == 0) {
-              ctrl.refreshOverview();
-              ctrl.refreshPlayers(silent: true);
-            } else if (_tabIndex == 1) {
-              ctrl.refreshPlayers(silent: false);
-              ctrl.refreshEconomy(silent: true);
-              ctrl.refreshLuckPermsGroups(silent: true);
-            } else if (_tabIndex == 2) {
-              ctrl.reloadConsoleHistory();
-            } else {
-              ctrl.refreshOverview();
-            }
-          },
-        );
-
-        // Kept-alive 4-slot cross-fade switcher (zero intermediate page flash on non-adjacent jumps,
-        // zero steady-state Opacity saveLayer over active BackdropFilter surfaces)
-        final Widget crossFadeBody = AnimatedBuilder(
+        return AnimatedBuilder(
           animation: _switchAnim,
           builder: (context, _) {
             final t = Curves.easeInOut.transform(_switchAnim.value);
@@ -152,130 +162,151 @@ class _HomeShellState extends State<HomeShell>
             );
           },
         );
+      },
+    );
 
-        if (isWide) {
-          final chromeBg = scheme.brightness == Brightness.dark
-              ? scheme.surfaceContainerLow
-              : scheme.surfaceContainerHighest;
+    final Widget liveHeaderActions = ListenableBuilder(
+      listenable: ctrl,
+      builder: (context, _) {
+        final statusButton = _buildLiveStatusButton(context, ctrl);
+        final showRefresh = isWide || _tabIndex != 3;
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (statusButton != null) statusButton,
+            if (statusButton != null && showRefresh) const SizedBox(width: 8),
+            if (showRefresh) refreshButton,
+          ],
+        );
+      },
+    );
 
-          return Scaffold(
-            body: FlSurfaceScope(
-              level: FlSurfaceLevel.page,
-              child: Row(
-                children: [
-                  Container(
-                    width: 84,
-                    color: chromeBg,
-                    child: SafeArea(
-                      child: Column(
-                        children: [
-                          const SizedBox(height: 16),
-                          CookieBadge(
+    if (isWide) {
+      final chromeBg = scheme.brightness == Brightness.dark
+          ? scheme.surfaceContainerLow
+          : scheme.surfaceContainerHighest;
+
+      return Scaffold(
+        body: LianJieGlassHost(
+          enabled: glassOn,
+          highQuality: highQuality,
+          fallbackBackground: pageBg,
+          child: FlSurfaceScope(
+            level: FlSurfaceLevel.page,
+            child: Row(
+              children: [
+                Container(
+                  width: 84,
+                  color: chromeBg,
+                  child: SafeArea(
+                    child: Column(
+                      children: [
+                        const SizedBox(height: 16),
+                        ListenableBuilder(
+                          listenable: ctrl,
+                          builder: (_, __) => CookieBadge(
                             active: ctrl.isConnected,
                             icon: Icons.view_in_ar_rounded,
                             size: 44,
                           ),
-                          const SizedBox(height: 20),
-                          for (int i = 0; i < _destinations.length; i++)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 10),
-                              child: _SidebarNavItem(
-                                dest: _destinations[i],
-                                selected: _tabIndex == i,
-                                onTap: () => _switchTab(i),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  Container(width: 0.6, color: scheme.onSurface.withValues(alpha: 0.12)),
-                  Expanded(
-                    child: FlDockInsetScope(
-                      bottomInset: 24.0,
-                      child: Stack(
-                        children: [
-                          Positioned.fill(child: crossFadeBody),
-                          Positioned(
-                            top: 0,
-                            left: 0,
-                            right: 0,
-                            child: FlFloatingHeader(
-                              title: _titles[_tabIndex],
-                              actions: [
-                                if (statusButton != null) statusButton,
-                                refreshButton,
-                              ],
+                        ),
+                        const SizedBox(height: 20),
+                        for (int i = 0; i < _destinations.length; i++)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 10),
+                            child: _SidebarNavItem(
+                              dest: _destinations[i],
+                              selected: _tabIndex == i,
+                              onTap: () => _switchTab(i),
                             ),
                           ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        }
-
-        // Mobile: True scroll-under-glass layout with Floating Header + Floating Liquid Glass Pill Dock.
-        // resizeToAvoidBottomInset is false so the dock glides off-screen smoothly while IME opens
-        // and ConsolePage / PlayersPage lift cleanly using MediaQuery.viewInsetsOf(context).bottom.
-        return Scaffold(
-          resizeToAvoidBottomInset: false,
-          body: FlSurfaceScope(
-            level: FlSurfaceLevel.page,
-            child: FlDockInsetScope(
-              bottomInset: FlNavigationDock.bottomClearance(context),
-              child: Stack(
-                children: [
-                  // 1. Full-bleed scrolling pages running under BOTH floating top bar & bottom glass dock
-                  Positioned.fill(child: crossFadeBody),
-
-                  // 2. Floating transparent top header with 8-step vertical mist scrim + glass buttons
-                  Positioned(
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    child: FlFloatingHeader(
-                      title: _titles[_tabIndex],
-                      actions: [
-                        if (statusButton != null) statusButton,
-                        if (_tabIndex != 3) refreshButton,
                       ],
                     ),
                   ),
-
-                  // 3. Floating Liquid Glass Pill Dock (glides away cleanly while keyboard is visible)
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    child: IgnorePointer(
-                      ignoring: keyboardOpen,
-                      child: AnimatedSlide(
-                        offset: keyboardOpen ? const Offset(0, 1.4) : Offset.zero,
-                        duration: const Duration(milliseconds: 220),
-                        curve: Curves.easeOutCubic,
-                        child: AnimatedOpacity(
-                          opacity: keyboardOpen ? 0.0 : 1.0,
-                          duration: const Duration(milliseconds: 180),
-                          curve: Curves.easeOut,
-                          child: FlNavigationDock(
-                            destinations: _destinations,
-                            selectedIndex: _tabIndex,
-                            onSelected: _switchTab,
+                ),
+                Container(width: 0.6, color: scheme.onSurface.withValues(alpha: 0.12)),
+                Expanded(
+                  child: FlDockInsetScope(
+                    bottomInset: 24.0,
+                    child: Stack(
+                      children: [
+                        Positioned.fill(child: crossFadeBody),
+                        Positioned(
+                          top: 0,
+                          left: 0,
+                          right: 0,
+                          child: FlFloatingHeader(
+                            title: _titles[_tabIndex],
+                            actions: [liveHeaderActions],
                           ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    // Mobile: True scroll-under-glass layout backed by single-pass LianJieGlassHost (zero BackdropFilter).
+    return Scaffold(
+      resizeToAvoidBottomInset: false,
+      body: LianJieGlassHost(
+        enabled: glassOn,
+        highQuality: highQuality,
+        fallbackBackground: pageBg,
+        child: FlSurfaceScope(
+          level: FlSurfaceLevel.page,
+          child: FlDockInsetScope(
+            bottomInset: FlNavigationDock.bottomClearance(context),
+            child: Stack(
+              children: [
+                // 1. Full-bleed scrolling pages running under BOTH floating top bar & bottom glass dock
+                Positioned.fill(child: crossFadeBody),
+
+                // 2. Floating transparent top header with 8-step vertical mist scrim + glass buttons
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: FlFloatingHeader(
+                    title: _titles[_tabIndex],
+                    actions: [liveHeaderActions],
+                  ),
+                ),
+
+                // 3. Floating Liquid Glass Pill Dock (glides away cleanly while keyboard is visible)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: IgnorePointer(
+                    ignoring: keyboardOpen,
+                    child: AnimatedSlide(
+                      offset: keyboardOpen ? const Offset(0, 1.4) : Offset.zero,
+                      duration: const Duration(milliseconds: 220),
+                      curve: Curves.easeOutCubic,
+                      child: AnimatedOpacity(
+                        opacity: keyboardOpen ? 0.0 : 1.0,
+                        duration: const Duration(milliseconds: 180),
+                        curve: Curves.easeOut,
+                        child: FlNavigationDock(
+                          destinations: _destinations,
+                          selectedIndex: _tabIndex,
+                          onSelected: _switchTab,
                         ),
                       ),
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 
@@ -288,12 +319,19 @@ class _HomeShellState extends State<HomeShell>
 
     final (IconData icon, String label, Color? tint, Color fg) =
         switch (ctrl.connectionState) {
-      BridgeConnectionState.connected => (
-          Icons.stop_rounded,
-          ctrl.wsLatencyMs != null ? '${ctrl.wsLatencyMs}ms' : '已连接',
-          status.okContainer,
-          status.onOkContainer,
-        ),
+      BridgeConnectionState.connected => ctrl.isDemoMode
+          ? (
+              Icons.stop_rounded,
+              '演示 ${ctrl.wsLatencyMs ?? 21}ms',
+              scheme.primaryContainer,
+              scheme.onPrimaryContainer,
+            )
+          : (
+              Icons.stop_rounded,
+              ctrl.wsLatencyMs != null ? '${ctrl.wsLatencyMs}ms' : '已连接',
+              status.okContainer,
+              status.onOkContainer,
+            ),
       BridgeConnectionState.connecting => (
           Icons.sync_rounded,
           '连接中',
@@ -323,7 +361,9 @@ class _HomeShellState extends State<HomeShell>
     return FlGlassBarButton(
       icon: icon,
       label: label,
-      tooltip: ctrl.isActive ? '断开服务器连接' : '连接服务器',
+      tooltip: ctrl.isDemoMode
+          ? '退出演示模式'
+          : (ctrl.isActive ? '断开服务器连接' : '连接服务器'),
       tintColor: tint,
       foregroundColor: fg,
       onTap: () => ctrl.toggleConnection(),
