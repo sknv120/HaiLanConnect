@@ -168,6 +168,7 @@ jobs:
           if [ ! -f android-app/android/gradlew ] || [ ! -f android-app/android/gradle/wrapper/gradle-wrapper.jar ]; then
             rm -rf /tmp/gw-bootstrap
             mkdir -p /tmp/gw-bootstrap
+            touch /tmp/gw-bootstrap/settings.gradle
             (cd /tmp/gw-bootstrap && gradle wrapper --gradle-version 9.5.0 --distribution-type all --no-daemon)
             cp /tmp/gw-bootstrap/gradlew android-app/android/gradlew
             cp /tmp/gw-bootstrap/gradlew.bat android-app/android/gradlew.bat
