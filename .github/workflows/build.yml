@@ -143,28 +143,8 @@ jobs:
           path: android-app/test/previews/*.png
           if-no-files-found: error
 
-      - name: Ensure Android Gradle Wrapper & Resilient Maven Mirror
+      - name: Ensure Android Gradle Wrapper (Without Overwriting Committed Gradle Scripts)
         run: |
-          mkdir -p "${HOME}/.gradle/init.d"
-          cat > "${HOME}/.gradle/init.d/maven-mirror.gradle" <<'EOF'
-          beforeSettings { settings ->
-              settings.pluginManagement {
-                  repositories {
-                      maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
-                  }
-              }
-          }
-          allprojects {
-              buildscript {
-                  repositories {
-                      maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
-                  }
-              }
-              repositories {
-                  maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
-              }
-          }
-          EOF
           if [ ! -f android-app/android/gradlew ] || [ ! -f android-app/android/gradle/wrapper/gradle-wrapper.jar ]; then
             rm -rf /tmp/gw-bootstrap
             mkdir -p /tmp/gw-bootstrap
