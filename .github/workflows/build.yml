@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   build-plugin:
-    name: Build Paper 1.21 Plugin (JAR)
+    name: Test & Build Paper 1.21 Plugin (JAR)
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -27,6 +27,20 @@ jobs:
           git fetch --depth=1 origin "${GITHUB_SHA}" || git fetch --depth=1 origin "${GITHUB_REF}"
           git checkout --detach FETCH_HEAD
 
+      - name: Verify License & Unified Version
+        run: |
+          test -f LICENSE || (echo "Missing root LICENSE file" && exit 1)
+          VER="$(tr -d '[:space:]' < VERSION)"
+          echo "Unified project version: ${VER}"
+          grep -Eq "^version:\s*${VER}\+" android-app/pubspec.yaml || (echo "pubspec.yaml version mismatch with VERSION (${VER})" && exit 1)
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG_VER="${GITHUB_REF#refs/tags/v}"
+            if [[ "${TAG_VER}" != "${VER}" ]]; then
+              echo "Git tag v${TAG_VER} does not match VERSION (${VER})"
+              exit 1
+            fi
+          fi
+
       - name: Set up Java 21
         uses: actions/setup-java@v5
         with:
@@ -38,9 +52,9 @@ jobs:
         with:
           gradle-version: '8.12'
 
-      - name: Build Shaded Paper Plugin JAR
+      - name: Run Plugin Unit & Integration Tests + Build Shaded JAR
         working-directory: plugin
-        run: gradle shadowJar --no-daemon --stacktrace
+        run: gradle test shadowJar --no-daemon --stacktrace
 
       - name: Upload Plugin JAR Artifact
         uses: actions/upload-artifact@v4
@@ -50,7 +64,7 @@ jobs:
           if-no-files-found: error
 
   build-android:
-    name: Build Android App (APK)
+    name: Test & Build Android App (APK)
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -69,29 +83,17 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Set up Flutter
+      - name: Set up Flutter (Pinned 3.50.3)
         uses: subosito/flutter-action@v2
         with:
+          flutter-version: '3.50.3'
           channel: 'stable'
           cache: true
 
-      - name: Sync Official Flutter Gradle Scaffolding (Matches Active Flutter SDK)
-        run: |
-          rm -rf /tmp/fl-scaffold
-          flutter create --platforms=android --org com.hailan --project-name hailan_connect --no-pub /tmp/fl-scaffold
-          rm -rf "${GITHUB_WORKSPACE}/android-app/android/gradle"
-          cp -r /tmp/fl-scaffold/android/gradle "${GITHUB_WORKSPACE}/android-app/android/gradle"
-          cp /tmp/fl-scaffold/android/gradlew "${GITHUB_WORKSPACE}/android-app/android/gradlew"
-          cp /tmp/fl-scaffold/android/gradlew.bat "${GITHUB_WORKSPACE}/android-app/android/gradlew.bat"
-          cp /tmp/fl-scaffold/android/gradle.properties "${GITHUB_WORKSPACE}/android-app/android/gradle.properties"
-          rm -f "${GITHUB_WORKSPACE}/android-app/android/settings.gradle" "${GITHUB_WORKSPACE}/android-app/android/settings.gradle.kts"
-          rm -f "${GITHUB_WORKSPACE}/android-app/android/build.gradle" "${GITHUB_WORKSPACE}/android-app/android/build.gradle.kts"
-          rm -f "${GITHUB_WORKSPACE}/android-app/android/app/build.gradle" "${GITHUB_WORKSPACE}/android-app/android/app/build.gradle.kts"
-          cp /tmp/fl-scaffold/android/settings.gradle* "${GITHUB_WORKSPACE}/android-app/android/"
-          cp /tmp/fl-scaffold/android/build.gradle* "${GITHUB_WORKSPACE}/android-app/android/"
-          cp /tmp/fl-scaffold/android/app/build.gradle* "${GITHUB_WORKSPACE}/android-app/android/app/"
-          sed -i 's/com\.hailan\.hailan_connect/com.hailan.connect/g' "${GITHUB_WORKSPACE}"/android-app/android/app/build.gradle*
-          chmod +x "${GITHUB_WORKSPACE}/android-app/android/gradlew"
+      - name: Set up Gradle for Wrapper Bootstrap (9.5.0)
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.5.0'
 
       - name: Install Flutter Dependencies
         working-directory: android-app
@@ -100,6 +102,10 @@ jobs:
       - name: Static Analysis
         working-directory: android-app
         run: flutter analyze --no-fatal-infos
+
+      - name: Run Flutter Unit & Widget Tests
+        working-directory: android-app
+        run: flutter test
 
       - name: Render Connected Preview Screenshots (Demo Mode)
         working-directory: android-app
@@ -137,8 +143,39 @@ jobs:
           path: android-app/test/previews/*.png
           if-no-files-found: error
 
+      - name: Ensure Android Gradle Wrapper (Without Overwriting Committed Gradle Scripts)
+        working-directory: android-app/android
+        run: |
+          export FLUTTER_ROOT="$(dirname "$(dirname "$(which flutter)")")"
+          if [ ! -f gradlew ] || [ ! -f gradle/wrapper/gradle-wrapper.jar ]; then
+            gradle wrapper --gradle-version 9.5.0 --distribution-type all --no-daemon
+            chmod +x gradlew
+          fi
+
+      - name: Configure Android Release Signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "${ANDROID_KEYSTORE_BASE64}" ] && [ -n "${ANDROID_KEYSTORE_PASSWORD}" ] && [ -n "${ANDROID_KEY_ALIAS}" ] && [ -n "${ANDROID_KEY_PASSWORD}" ]; then
+            printf '%s' "${ANDROID_KEYSTORE_BASE64}" | tr -d '[:space:]' | base64 --decode > /tmp/hailan-release.jks
+            echo "ANDROID_KEYSTORE_PATH=/tmp/hailan-release.jks" >> "${GITHUB_ENV}"
+            echo "Release keystore decoded and enabled for signing."
+          elif [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            echo "::error::Tag releases (v*) require ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD secrets!"
+            exit 1
+          else
+            echo "::warning::Release keystore secrets not configured; building dev-signed APK for non-tag branch CI."
+          fi
+
       - name: Build Release APK (Universal)
         working-directory: android-app
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: flutter build apk --release
 
       - name: Rename Release APK

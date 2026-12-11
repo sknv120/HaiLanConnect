@@ -8,6 +8,7 @@ import '../models/luckperms_models.dart';
 import '../models/player_models.dart';
 import '../models/server_profile.dart';
 import '../models/system_metrics.dart';
+import 'tls_http_client.dart';
 
 class ApiException implements Exception {
   final int statusCode;
@@ -45,21 +46,38 @@ class BridgeApiClient {
   }
 
   Future<dynamic> _get(String path, [Map<String, String>? query]) async {
+    UntrustedCertificateException? certError;
+    final client = createPinnedIoClient(
+      profile,
+      timeout: timeout,
+      onUntrustedCert: (err) => certError = err,
+    );
     try {
-      final resp = await http.get(_uri(path, query), headers: _headers).timeout(timeout);
+      final resp = await client.get(_uri(path, query), headers: _headers).timeout(timeout);
       return _decodeResponse(resp);
     } on TimeoutException {
       throw const ApiException(408, '请求超时，请检查服务器地址、端口及防火墙设置');
     } on ApiException {
       rethrow;
     } catch (e) {
+      if (certError != null) {
+        throw certError!;
+      }
       throw ApiException(0, '网络连接失败: $e');
+    } finally {
+      client.close();
     }
   }
 
   Future<Map<String, dynamic>> _postEnvelope(String path, Map<String, dynamic> body) async {
+    UntrustedCertificateException? certError;
+    final client = createPinnedIoClient(
+      profile,
+      timeout: timeout,
+      onUntrustedCert: (err) => certError = err,
+    );
     try {
-      final resp = await http
+      final resp = await client
           .post(
             _uri(path),
             headers: _headers,
@@ -72,7 +90,12 @@ class BridgeApiClient {
     } on ApiException {
       rethrow;
     } catch (e) {
+      if (certError != null) {
+        throw certError!;
+      }
       throw ApiException(0, '网络连接失败: $e');
+    } finally {
+      client.close();
     }
   }
 
@@ -102,6 +125,11 @@ class BridgeApiClient {
 
   dynamic _decodeResponse(http.Response resp) {
     return _decodeEnvelope(resp)['data'];
+  }
+
+  Future<AuthInfo> fetchAuthMe() async {
+    final data = await _get('/api/v1/auth/me');
+    return AuthInfo.fromJson(Map<String, dynamic>.from(data as Map));
   }
 
   Future<OverviewData> fetchOverview() async {

@@ -18,20 +18,39 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
 
 final class VaultEconomyHook {
+
+    @FunctionalInterface
+    interface SyncExecutor {
+        <T> T callSync(Callable<T> task, long timeoutSeconds) throws Exception;
+    }
 
     private static final long TOP_CACHE_TTL_MS = 10_000L;
 
     private final JavaPlugin plugin;
     private final Economy economy;
+    private final SyncExecutor syncExecutor;
     private volatile TopCache topCache;
 
     VaultEconomyHook(JavaPlugin plugin) {
         this.plugin = plugin;
         RegisteredServiceProvider<Economy> rsp = Bukkit.getServicesManager().getRegistration(Economy.class);
         this.economy = rsp != null ? rsp.getProvider() : null;
+        this.syncExecutor = new SyncExecutor() {
+            @Override
+            public <T> T callSync(Callable<T> task, long timeoutSeconds) throws Exception {
+                return Bukkit.getScheduler().callSyncMethod(plugin, task).get(timeoutSeconds, TimeUnit.SECONDS);
+            }
+        };
+    }
+
+    VaultEconomyHook(JavaPlugin plugin, Economy economy, SyncExecutor syncExecutor) {
+        this.plugin = plugin;
+        this.economy = economy;
+        this.syncExecutor = syncExecutor;
     }
 
     boolean isHooked() {
@@ -67,7 +86,7 @@ final class VaultEconomyHook {
     }
 
     Map<String, Object> getPlayerBalance(OfflinePlayer player) throws Exception {
-        return Bukkit.getScheduler().callSyncMethod(plugin, () -> {
+        return syncExecutor.callSync(() -> {
             double balance = economy.getBalance(player);
             Map<String, Object> map = new LinkedHashMap<>();
             map.put("uuid", player.getUniqueId().toString());
@@ -77,7 +96,7 @@ final class VaultEconomyHook {
             map.put("formatted", formatSafe(balance));
             map.put("provider", getProviderName());
             return map;
-        }).get(10, TimeUnit.SECONDS);
+        }, 10);
     }
 
     Map<String, Object> modifyBalance(OfflinePlayer player, String operation, double amount, boolean auditLog) throws Exception {
@@ -89,7 +108,7 @@ final class VaultEconomyHook {
         }
 
         String op = operation.trim().toLowerCase(Locale.ROOT);
-        return Bukkit.getScheduler().callSyncMethod(plugin, () -> {
+        return syncExecutor.callSync(() -> {
             if (!economy.hasAccount(player)) {
                 economy.createPlayerAccount(player);
             }
@@ -137,7 +156,7 @@ final class VaultEconomyHook {
             result.put("newBalance", round2(newBalance));
             result.put("formatted", formatSafe(newBalance));
             return result;
-        }).get(10, TimeUnit.SECONDS);
+        }, 10);
     }
 
     List<Map<String, Object>> getTopBalances(int limit, int scanLimit) throws Exception {
@@ -155,7 +174,7 @@ final class VaultEconomyHook {
                     : new ArrayList<>(cached.entries.subList(0, clampedLimit));
         }
 
-        List<Map<String, Object>> computed = Bukkit.getScheduler().callSyncMethod(plugin, () -> {
+        List<Map<String, Object>> computed = syncExecutor.callSync(() -> {
             Set<UUID> seen = new LinkedHashSet<>();
             List<OfflinePlayer> candidates = new ArrayList<>();
 
@@ -210,7 +229,7 @@ final class VaultEconomyHook {
                 top.add(item);
             }
             return top;
-        }).get(15, TimeUnit.SECONDS);
+        }, 15);
 
         this.topCache = new TopCache(System.currentTimeMillis(), clampedLimit, clampedScan, computed);
         return computed;

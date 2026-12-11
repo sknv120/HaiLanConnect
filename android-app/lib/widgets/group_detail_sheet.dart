@@ -228,6 +228,7 @@ class _GroupDetailSheetState extends State<GroupDetailSheet> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final canMod = widget.controller.canModifyLuckPerms;
 
     return DraggableScrollableSheet(
       initialChildSize: 0.8,
@@ -263,7 +264,7 @@ class _GroupDetailSheetState extends State<GroupDetailSheet> {
                     height: 20,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                else if (_group.name != 'default')
+                else if (canMod && _group.name != 'default')
                   IconButton(
                     tooltip: '删除权限组',
                     onPressed: _confirmDeleteGroup,
@@ -282,17 +283,23 @@ class _GroupDetailSheetState extends State<GroupDetailSheet> {
                   ActionChip(
                     avatar: const Icon(Icons.sort, size: 17),
                     label: Text('权重: ${_group.weight}'),
-                    onPressed: () => _editMeta('修改权重', 'set_weight', _group.weight.toString(), numeric: true),
+                    onPressed: canMod
+                        ? () => _editMeta('修改权重', 'set_weight', _group.weight.toString(), numeric: true)
+                        : null,
                   ),
                   ActionChip(
                     avatar: const Icon(Icons.short_text, size: 17),
                     label: Text('前缀: ${_group.prefix.isEmpty ? "无" : _group.prefix}'),
-                    onPressed: () => _editMeta('修改前缀', 'set_prefix', _group.prefix),
+                    onPressed: canMod
+                        ? () => _editMeta('修改前缀', 'set_prefix', _group.prefix)
+                        : null,
                   ),
                   ActionChip(
                     avatar: const Icon(Icons.text_fields, size: 17),
                     label: Text('后缀: ${_group.suffix.isEmpty ? "无" : _group.suffix}'),
-                    onPressed: () => _editMeta('修改后缀', 'set_suffix', _group.suffix),
+                    onPressed: canMod
+                        ? () => _editMeta('修改后缀', 'set_suffix', _group.suffix)
+                        : null,
                   ),
                 ],
               ),
@@ -301,11 +308,13 @@ class _GroupDetailSheetState extends State<GroupDetailSheet> {
             FlCard(
               title: '继承的父权限组',
               icon: Icons.account_tree_outlined,
-              trailing: TextButton.icon(
-                onPressed: _addParentDialog,
-                icon: const Icon(Icons.add, size: 16),
-                label: const Text('继承'),
-              ),
+              trailing: canMod
+                  ? TextButton.icon(
+                      onPressed: _addParentDialog,
+                      icon: const Icon(Icons.add, size: 16),
+                      label: const Text('继承'),
+                    )
+                  : null,
               child: _group.parents.isEmpty
                   ? Text('无继承父组', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13))
                   : Wrap(
@@ -314,11 +323,13 @@ class _GroupDetailSheetState extends State<GroupDetailSheet> {
                       children: _group.parents
                           .map((p) => InputChip(
                                 label: Text(p),
-                                onDeleted: () => _modify(
-                                  action: 'remove_parent',
-                                  node: p,
-                                  successText: '已取消继承 $p',
-                                ),
+                                onDeleted: canMod
+                                    ? () => _modify(
+                                          action: 'remove_parent',
+                                          node: p,
+                                          successText: '已取消继承 $p',
+                                        )
+                                    : null,
                               ))
                           .toList(),
                     ),
@@ -327,11 +338,13 @@ class _GroupDetailSheetState extends State<GroupDetailSheet> {
             FlCard(
               title: '权限节点 (${_group.permissions.length})',
               icon: Icons.key_outlined,
-              trailing: FilledButton.tonalIcon(
-                onPressed: _addPermDialog,
-                icon: const Icon(Icons.add, size: 16),
-                label: const Text('添加'),
-              ),
+              trailing: canMod
+                  ? FilledButton.tonalIcon(
+                      onPressed: _addPermDialog,
+                      icon: const Icon(Icons.add, size: 16),
+                      label: const Text('添加'),
+                    )
+                  : null,
               child: _group.permissions.isEmpty
                   ? Text('暂无直接权限节点', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13))
                   : Column(
@@ -348,14 +361,16 @@ class _GroupDetailSheetState extends State<GroupDetailSheet> {
                             perm.key,
                             style: const TextStyle(fontSize: 13, fontFamily: 'monospace'),
                           ),
-                          trailing: IconButton(
-                            icon: const Icon(Icons.close, size: 18),
-                            onPressed: () => _modify(
-                              action: 'remove_perm',
-                              node: perm.key,
-                              successText: '已移除 ${perm.key}',
-                            ),
-                          ),
+                          trailing: canMod
+                              ? IconButton(
+                                  icon: const Icon(Icons.close, size: 18),
+                                  onPressed: () => _modify(
+                                    action: 'remove_perm',
+                                    node: perm.key,
+                                    successText: '已移除 ${perm.key}',
+                                  ),
+                                )
+                              : null,
                         );
                       }).toList(),
                     ),

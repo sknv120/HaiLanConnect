@@ -5,6 +5,7 @@ class ServerProfile {
   final int port;
   final String token;
   final bool useTls;
+  final String? certFingerprint;
 
   const ServerProfile({
     required this.id,
@@ -12,7 +13,8 @@ class ServerProfile {
     required this.host,
     required this.port,
     required this.token,
-    this.useTls = false,
+    this.useTls = true,
+    this.certFingerprint,
   });
 
   String get httpBaseUrl => '${useTls ? 'https' : 'http'}://$host:$port';
@@ -26,12 +28,29 @@ class ServerProfile {
 
   String get endpointLabel => '$host:$port';
 
+  bool get hasPinnedCert =>
+      certFingerprint != null && certFingerprint!.trim().isNotEmpty;
+
+  /// Normalizes a SHA-256 hex fingerprint into uppercase colon-separated pairs
+  /// (`AA:BB:CC:...`, 32 bytes). Returns `null` if input is empty or malformed.
+  static String? normalizeFingerprint(String? raw) {
+    if (raw == null) return null;
+    final cleaned = raw.replaceAll(RegExp(r'[^0-9a-fA-F]'), '').toUpperCase();
+    if (cleaned.length != 64) return null;
+    final buf = StringBuffer();
+    for (int i = 0; i < 64; i += 2) {
+      if (i > 0) buf.write(':');
+      buf.write(cleaned.substring(i, i + 2));
+    }
+    return buf.toString();
+  }
+
   /// Parses flexible host input (e.g. `1.2.3.4`, `mc.example.com`,
-  /// `https://mc.example.com`, `1.2.3.4:25580`) into normalized `(host, port, useTls)`.
+  /// `https://mc.example.com`, `http://192.168.1.5:25580`) into normalized `(host, port, useTls)`.
   static ({String host, int port, bool useTls}) parseEndpoint(
     String rawHost,
     String rawPort, {
-    bool fallbackTls = false,
+    bool fallbackTls = true,
   }) {
     var text = rawHost.trim();
     var useTls = fallbackTls;
@@ -97,6 +116,8 @@ class ServerProfile {
     int? port,
     String? token,
     bool? useTls,
+    String? certFingerprint,
+    bool clearCertFingerprint = false,
   }) {
     return ServerProfile(
       id: id ?? this.id,
@@ -105,19 +126,28 @@ class ServerProfile {
       port: port ?? this.port,
       token: token ?? this.token,
       useTls: useTls ?? this.useTls,
+      certFingerprint: clearCertFingerprint
+          ? null
+          : (certFingerprint ?? this.certFingerprint),
     );
   }
 
-  Map<String, dynamic> toJson() => {
+  /// Non-secret metadata persisted in SharedPreferences. NEVER contains `token`!
+  Map<String, dynamic> toMetadataJson() => {
         'id': id,
         'name': name,
         'host': host,
         'port': port,
-        'token': token,
         'useTls': useTls,
+        if (certFingerprint != null && certFingerprint!.isNotEmpty)
+          'certFingerprint': certFingerprint,
       };
 
-  factory ServerProfile.fromJson(Map<String, dynamic> json) {
+  factory ServerProfile.fromJson(
+    Map<String, dynamic> json, {
+    String? tokenOverride,
+  }) {
+    final rawFp = json['certFingerprint']?.toString();
     return ServerProfile(
       id: (json['id'] ?? '').toString(),
       name: (json['name'] ?? 'Paper Server').toString(),
@@ -125,8 +155,9 @@ class ServerProfile {
       port: (json['port'] is int)
           ? json['port'] as int
           : int.tryParse((json['port'] ?? '25580').toString()) ?? 25580,
-      token: (json['token'] ?? '').toString(),
-      useTls: json['useTls'] == true,
+      token: tokenOverride ?? (json['token'] ?? '').toString(),
+      useTls: json['useTls'] == null ? true : json['useTls'] == true,
+      certFingerprint: normalizeFingerprint(rawFp),
     );
   }
 }

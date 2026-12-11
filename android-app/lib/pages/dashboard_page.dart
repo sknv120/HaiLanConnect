@@ -381,30 +381,42 @@ class DashboardPage extends StatelessWidget {
                             ? FlPillTone.primary
                             : FlPillTone.idle,
                       ),
+                      if (controller.authInfo != null)
+                        FlStatusPill(
+                          label: '角色 · ${controller.currentRole.labelZh}',
+                          icon: Icons.badge_outlined,
+                          tone: controller.currentRole == AuthRole.admin
+                              ? FlPillTone.ok
+                              : (controller.currentRole == AuthRole.moderator
+                                  ? FlPillTone.warn
+                                  : FlPillTone.idle),
+                        ),
                     ],
                   ),
                   const SizedBox(height: 14),
                   Row(
                     children: [
-                      Expanded(
-                        child: FlDashboardBlock(
-                          elastic: true,
-                          onTap: () => _openBroadcastDialog(context),
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(Icons.campaign_outlined, size: 19, color: scheme.primary),
-                              const SizedBox(width: 8),
-                              Text(
-                                '发送全服公告',
-                                style: FlText.subheadline(context, emphasized: true),
-                              ),
-                            ],
+                      if (controller.canModeratePlayers) ...[
+                        Expanded(
+                          child: FlDashboardBlock(
+                            elastic: true,
+                            onTap: () => _openBroadcastDialog(context),
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(Icons.campaign_outlined, size: 19, color: scheme.primary),
+                                const SizedBox(width: 8),
+                                Text(
+                                  '发送全服公告',
+                                  style: FlText.subheadline(context, emphasized: true),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 10),
+                        const SizedBox(width: 10),
+                      ],
                       Expanded(
                         child: FlDashboardBlock(
                           elastic: true,
@@ -413,10 +425,16 @@ class DashboardPage extends StatelessWidget {
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              Icon(Icons.terminal_rounded, size: 19, color: scheme.onSurface),
+                              Icon(
+                                controller.canReadConsole
+                                    ? Icons.terminal_rounded
+                                    : Icons.lock_outline_rounded,
+                                size: 19,
+                                color: scheme.onSurface,
+                              ),
                               const SizedBox(width: 8),
                               Text(
-                                '进入控制台',
+                                controller.canReadConsole ? '进入控制台' : '控制台（仅管理员）',
                                 style: FlText.subheadline(context, emphasized: true),
                               ),
                             ],

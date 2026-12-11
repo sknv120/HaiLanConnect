@@ -272,32 +272,34 @@ class _PlayersPageState extends State<PlayersPage> {
           ] else if (_section == 2) ...[
             FlSectionHeader(
               title: 'LuckPerms 权限组 (${widget.controller.luckPermsGroups.length})',
-              trailing: ElasticPress(
-                onTap: _createGroupDialog,
-                child: Container(
-                  height: 32,
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  decoration: ShapeDecoration(
-                    color: scheme.primary,
-                    shape: FlShape.full,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.add_rounded, size: 16, color: scheme.onPrimary),
-                      const SizedBox(width: 4),
-                      Text(
-                        '新建权限组',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                          color: scheme.onPrimary,
+              trailing: widget.controller.canModifyLuckPerms
+                  ? ElasticPress(
+                      onTap: _createGroupDialog,
+                      child: Container(
+                        height: 32,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        decoration: ShapeDecoration(
+                          color: scheme.primary,
+                          shape: FlShape.full,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.add_rounded, size: 16, color: scheme.onPrimary),
+                            const SizedBox(width: 4),
+                            Text(
+                              '新建权限组',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: scheme.onPrimary,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    ],
-                  ),
-                ),
-              ),
+                    )
+                  : null,
             ),
           ],
 
@@ -739,22 +741,23 @@ class _PlayersPageState extends State<PlayersPage> {
                   ],
                 ),
               ),
-              ElasticPress(
-                onTap: () => _unbanPlayer(b),
-                child: Container(
-                  height: 34,
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  alignment: Alignment.center,
-                  decoration: ShapeDecoration(
-                    color: FlSurfaceLevel.block.colorOf(scheme),
-                    shape: FlShape.full,
-                  ),
-                  child: Text(
-                    '解封',
-                    style: FlText.footnote(context, emphasized: true, color: scheme.primary),
+              if (widget.controller.canModeratePlayers)
+                ElasticPress(
+                  onTap: () => _unbanPlayer(b),
+                  child: Container(
+                    height: 34,
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    alignment: Alignment.center,
+                    decoration: ShapeDecoration(
+                      color: FlSurfaceLevel.block.colorOf(scheme),
+                      shape: FlShape.full,
+                    ),
+                    child: Text(
+                      '解封',
+                      style: FlText.footnote(context, emphasized: true, color: scheme.primary),
+                    ),
                   ),
                 ),
-              ),
             ],
           ),
         );

@@ -531,6 +531,10 @@ class _PlayerDetailSheetState extends State<PlayerDetailSheet> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final vaultOk = widget.controller.overview?.integrations.vaultAvailable ?? false;
+    final canModEco = widget.controller.canModifyEconomy;
+    final canModLp = widget.controller.canModifyLuckPerms;
+    final canModPlayers = widget.controller.canModeratePlayers;
+    final canOp = widget.controller.canManageOp;
 
     return DraggableScrollableSheet(
       initialChildSize: 0.84,
@@ -657,7 +661,7 @@ class _PlayerDetailSheetState extends State<PlayerDetailSheet> {
                         : '服务端未启用 Vault 经济插件',
                     style: FlText.title1(context),
                   ),
-                  if (vaultOk) ...[
+                  if (vaultOk && canModEco) ...[
                     const SizedBox(height: 12),
                     Row(
                       children: [
@@ -719,24 +723,26 @@ class _PlayerDetailSheetState extends State<PlayerDetailSheet> {
                           : Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: FilledButton.tonalIcon(
-                                        onPressed: _changePrimaryGroup,
-                                        icon: const Icon(Icons.swap_horiz, size: 18),
-                                        label: Text('主组: ${_lpUser!.primaryGroup}'),
+                                if (canModLp) ...[
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: FilledButton.tonalIcon(
+                                          onPressed: _changePrimaryGroup,
+                                          icon: const Icon(Icons.swap_horiz, size: 18),
+                                          label: Text('主组: ${_lpUser!.primaryGroup}'),
+                                        ),
                                       ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    OutlinedButton.icon(
-                                      onPressed: _addUserGroupDialog,
-                                      icon: const Icon(Icons.group_add_outlined, size: 18),
-                                      label: const Text('加组'),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 10),
+                                      const SizedBox(width: 8),
+                                      OutlinedButton.icon(
+                                        onPressed: _addUserGroupDialog,
+                                        icon: const Icon(Icons.group_add_outlined, size: 18),
+                                        label: const Text('加组'),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 10),
+                                ],
                                 Wrap(
                                   spacing: 8,
                                   runSpacing: 6,
@@ -744,7 +750,7 @@ class _PlayerDetailSheetState extends State<PlayerDetailSheet> {
                                     final expLabel = g.temporary ? ' (限时)' : '';
                                     return InputChip(
                                       label: Text('${g.group}$expLabel'),
-                                      onDeleted: g.group == 'default'
+                                      onDeleted: (!canModLp || g.group == 'default')
                                           ? null
                                           : () async {
                                               await _runBusy(() async {
@@ -765,30 +771,32 @@ class _PlayerDetailSheetState extends State<PlayerDetailSheet> {
                                   }).toList(),
                                 ),
                                 const SizedBox(height: 10),
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: OutlinedButton(
-                                        onPressed: () => _editMetaDialog(true),
-                                        child: Text(
-                                          '前缀: ${_lpUser!.prefix.isEmpty ? "无" : _lpUser!.prefix}',
-                                          overflow: TextOverflow.ellipsis,
+                                if (canModLp) ...[
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: OutlinedButton(
+                                          onPressed: () => _editMetaDialog(true),
+                                          child: Text(
+                                            '前缀: ${_lpUser!.prefix.isEmpty ? "无" : _lpUser!.prefix}',
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: OutlinedButton(
-                                        onPressed: () => _editMetaDialog(false),
-                                        child: Text(
-                                          '后缀: ${_lpUser!.suffix.isEmpty ? "无" : _lpUser!.suffix}',
-                                          overflow: TextOverflow.ellipsis,
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: OutlinedButton(
+                                          onPressed: () => _editMetaDialog(false),
+                                          child: Text(
+                                            '后缀: ${_lpUser!.suffix.isEmpty ? "无" : _lpUser!.suffix}',
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 10),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 10),
+                                ],
                                 Row(
                                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                   children: [
@@ -796,11 +804,12 @@ class _PlayerDetailSheetState extends State<PlayerDetailSheet> {
                                       '独立权限节点 (${_lpUser!.permissions.length})',
                                       style: theme.textTheme.labelMedium,
                                     ),
-                                    TextButton.icon(
-                                      onPressed: _addUserPermDialog,
-                                      icon: const Icon(Icons.add, size: 16),
-                                      label: const Text('添加节点'),
-                                    ),
+                                    if (canModLp)
+                                      TextButton.icon(
+                                        onPressed: _addUserPermDialog,
+                                        icon: const Icon(Icons.add, size: 16),
+                                        label: const Text('添加节点'),
+                                      ),
                                   ],
                                 ),
                                 if (_lpUser!.permissions.isNotEmpty)
@@ -816,20 +825,22 @@ class _PlayerDetailSheetState extends State<PlayerDetailSheet> {
                                             fontFamily: 'monospace',
                                           ),
                                         ),
-                                        onDeleted: () async {
-                                          await _runBusy(() async {
-                                            final updated = await widget.controller.apiClient!
-                                                .modifyLuckPermsUser(
-                                              player: _player.uuid.isNotEmpty
-                                                  ? _player.uuid
-                                                  : _player.name,
-                                              action: 'remove_perm',
-                                              target: p.key,
-                                            );
-                                            if (mounted) setState(() => _lpUser = updated);
-                                            _snack('已移除权限 ${p.key}');
-                                          });
-                                        },
+                                        onDeleted: !canModLp
+                                            ? null
+                                            : () async {
+                                                await _runBusy(() async {
+                                                  final updated = await widget.controller.apiClient!
+                                                      .modifyLuckPermsUser(
+                                                    player: _player.uuid.isNotEmpty
+                                                        ? _player.uuid
+                                                        : _player.name,
+                                                    action: 'remove_perm',
+                                                    target: p.key,
+                                                  );
+                                                  if (mounted) setState(() => _lpUser = updated);
+                                                  _snack('已移除权限 ${p.key}');
+                                                });
+                                              },
                                       );
                                     }).toList(),
                                   ),
@@ -838,85 +849,88 @@ class _PlayerDetailSheetState extends State<PlayerDetailSheet> {
             ),
 
             // Player Actions
-            const SizedBox(height: 12),
-            FlCard(
-              title: '玩家控制',
-              icon: Icons.tune_rounded,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (_player.online) ...[
-                    Text('游戏模式', style: FlText.caption(context, emphasized: true)),
-                    const SizedBox(height: 8),
-                    FlSegmentedControl<String>(
-                      height: 38,
-                      items: const [
-                        ('SURVIVAL', '生存'),
-                        ('CREATIVE', '创造'),
-                        ('ADVENTURE', '冒险'),
-                        ('SPECTATOR', '旁观'),
-                      ],
-                      selected: _player.gameMode,
-                      onChanged: (gm) => _execPlayerAction(action: 'gamemode', value: gm),
-                    ),
-                    const SizedBox(height: 14),
-                  ],
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      if (_player.online)
-                        ActionChip(
-                          avatar: const Icon(Icons.healing, size: 17),
-                          label: const Text('回血饱食'),
-                          onPressed: () => _execPlayerAction(action: 'heal'),
-                        ),
-                      if (_player.online)
-                        ActionChip(
-                          avatar: const Icon(Icons.chat_bubble_outline, size: 17),
-                          label: const Text('发送私信'),
-                          onPressed: () => _promptInputAndAct(
-                            title: '发送私信给 ${_player.name}',
-                            hint: '输入消息内容',
-                            action: 'msg',
-                          ),
-                        ),
-                      if (_player.online)
-                        ActionChip(
-                          avatar: const Icon(Icons.my_location, size: 17),
-                          label: const Text('传送'),
-                          onPressed: () => _promptInputAndAct(
-                            title: '传送 ${_player.name}',
-                            hint: '输入目标玩家名，或 world,x,y,z',
-                            action: 'tp',
-                          ),
-                        ),
-                      ActionChip(
-                        avatar: Icon(_player.op ? Icons.shield_outlined : Icons.admin_panel_settings_outlined, size: 17),
-                        label: Text(_player.op ? '取消 OP' : '授予 OP'),
-                        onPressed: () => _execPlayerAction(action: _player.op ? 'deop' : 'op'),
+            if (canModPlayers) ...[
+              const SizedBox(height: 12),
+              FlCard(
+                title: '玩家控制',
+                icon: Icons.tune_rounded,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (_player.online) ...[
+                      Text('游戏模式', style: FlText.caption(context, emphasized: true)),
+                      const SizedBox(height: 8),
+                      FlSegmentedControl<String>(
+                        height: 38,
+                        items: const [
+                          ('SURVIVAL', '生存'),
+                          ('CREATIVE', '创造'),
+                          ('ADVENTURE', '冒险'),
+                          ('SPECTATOR', '旁观'),
+                        ],
+                        selected: _player.gameMode,
+                        onChanged: (gm) => _execPlayerAction(action: 'gamemode', value: gm),
                       ),
-                      if (_player.online)
-                        ActionChip(
-                          avatar: Icon(Icons.logout, size: 17, color: scheme.error),
-                          label: Text('踢出', style: TextStyle(color: scheme.error)),
-                          onPressed: () => _promptInputAndAct(
-                            title: '踢出 ${_player.name}',
-                            hint: '输入踢出原因（可选）',
-                            action: 'kick',
-                            isReasonField: true,
-                          ),
-                        ),
-                      ActionChip(
-                        avatar: Icon(Icons.block, size: 17, color: scheme.error),
-                        label: Text('封禁', style: TextStyle(color: scheme.error)),
-                        onPressed: _promptBanDialog,
-                      ),
+                      const SizedBox(height: 14),
                     ],
-                  ),
-                ],
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        if (_player.online)
+                          ActionChip(
+                            avatar: const Icon(Icons.healing, size: 17),
+                            label: const Text('回血饱食'),
+                            onPressed: () => _execPlayerAction(action: 'heal'),
+                          ),
+                        if (_player.online)
+                          ActionChip(
+                            avatar: const Icon(Icons.chat_bubble_outline, size: 17),
+                            label: const Text('发送私信'),
+                            onPressed: () => _promptInputAndAct(
+                              title: '发送私信给 ${_player.name}',
+                              hint: '输入消息内容',
+                              action: 'msg',
+                            ),
+                          ),
+                        if (_player.online)
+                          ActionChip(
+                            avatar: const Icon(Icons.my_location, size: 17),
+                            label: const Text('传送'),
+                            onPressed: () => _promptInputAndAct(
+                              title: '传送 ${_player.name}',
+                              hint: '输入目标玩家名，或 world,x,y,z',
+                              action: 'tp',
+                            ),
+                          ),
+                        if (canOp)
+                          ActionChip(
+                            avatar: Icon(_player.op ? Icons.shield_outlined : Icons.admin_panel_settings_outlined, size: 17),
+                            label: Text(_player.op ? '取消 OP' : '授予 OP'),
+                            onPressed: () => _execPlayerAction(action: _player.op ? 'deop' : 'op'),
+                          ),
+                        if (_player.online)
+                          ActionChip(
+                            avatar: Icon(Icons.logout, size: 17, color: scheme.error),
+                            label: Text('踢出', style: TextStyle(color: scheme.error)),
+                            onPressed: () => _promptInputAndAct(
+                              title: '踢出 ${_player.name}',
+                              hint: '输入踢出原因（可选）',
+                              action: 'kick',
+                              isReasonField: true,
+                            ),
+                          ),
+                        ActionChip(
+                          avatar: Icon(Icons.block, size: 17, color: scheme.error),
+                          label: Text('封禁', style: TextStyle(color: scheme.error)),
+                          onPressed: _promptBanDialog,
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
-            ),
+            ],
           ],
         );
       },

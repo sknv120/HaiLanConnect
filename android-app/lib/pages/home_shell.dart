@@ -5,7 +5,9 @@ import '../theme/flclash_theme.dart';
 import '../widgets/elastic_motion.dart';
 import '../widgets/fl_controls.dart';
 import '../widgets/fl_navigation_dock.dart';
+import '../widgets/fl_toast.dart';
 import '../widgets/liquid_glass.dart';
+import '../widgets/tls_trust_sheet.dart';
 import 'console_page.dart';
 import 'dashboard_page.dart';
 import 'players_page.dart';
@@ -56,6 +58,7 @@ class _HomeShellState extends State<HomeShell>
   late final List<bool> _mountedTabs;
   late int _tabIndex;
   late int _prevIndex;
+  bool _showingCertSheet = false;
 
   @override
   void initState() {
@@ -68,12 +71,51 @@ class _HomeShellState extends State<HomeShell>
       duration: const Duration(milliseconds: 240),
       value: 1.0,
     );
+    widget.controller.addListener(_onControllerChanged);
+    _onControllerChanged();
+  }
+
+  @override
+  void didUpdateWidget(covariant HomeShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onControllerChanged);
+      widget.controller.addListener(_onControllerChanged);
+      _onControllerChanged();
+    }
   }
 
   @override
   void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
     _switchAnim.dispose();
     super.dispose();
+  }
+
+  void _onControllerChanged() {
+    final challenge = widget.controller.pendingCertChallenge;
+    if (challenge == null || _showingCertSheet || !mounted) return;
+    _showingCertSheet = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) {
+        _showingCertSheet = false;
+        return;
+      }
+      try {
+        final trusted = await showTlsTrustSheet(context, challenge: challenge);
+        if (!mounted) return;
+        if (trusted) {
+          await widget.controller.trustPendingCertificate();
+          if (mounted) {
+            FlToast.success(context, '已信任并固定 TLS 证书，正在连接...');
+          }
+        } else {
+          widget.controller.dismissPendingCertificate();
+        }
+      } finally {
+        _showingCertSheet = false;
+      }
+    });
   }
 
   void _switchTab(int index) {

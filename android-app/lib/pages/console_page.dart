@@ -108,6 +108,37 @@ class _ConsolePageState extends State<ConsolePage> {
         ? allLogs
         : allLogs.where((e) => e.level == _levelFilter).toList();
 
+    if (widget.controller.isConnected && !widget.controller.canReadConsole) {
+      return Padding(
+        padding: EdgeInsets.fromLTRB(16, topPad + 16, 16, effectiveBottom),
+        child: Center(
+          child: FlDashboardCard(
+            radius: FlCorner.listGroup,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 28),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.lock_outline_rounded, size: 42, color: scheme.primary),
+                  const SizedBox(height: 12),
+                  Text(
+                    '控制台访问受限',
+                    style: FlText.title2(context),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '当前认证密钥角色为「${widget.controller.currentRole.labelZh}」，出于安全策略，仅管理员 (admin) 密钥可查看实时控制台日志并执行服务端指令。',
+                    textAlign: TextAlign.center,
+                    style: FlText.footnote(context).copyWith(height: 1.55),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     _scrollToBottomIfNeeded(filtered.length);
 
     return Padding(

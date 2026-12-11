@@ -55,6 +55,9 @@ abstract final class FlToast {
     }
   }
 
+  static void info(BuildContext context, String message) =>
+      show(context, message, tone: FlToastTone.info);
+
   static void success(BuildContext context, String message) =>
       show(context, message, tone: FlToastTone.success);
 

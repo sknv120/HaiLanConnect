@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:hailan_connect/pages/home_shell.dart';
 import 'package:hailan_connect/services/bridge_controller.dart';
+import 'package:hailan_connect/services/token_storage.dart';
 import 'package:hailan_connect/theme/flclash_theme.dart';
 import 'package:hailan_connect/widgets/fl_toast.dart';
 import 'package:hailan_connect/widgets/liquid_glass.dart';
@@ -160,7 +161,7 @@ void main() {
         tester.view.resetViewPadding();
       });
 
-      final controller = BridgeController();
+      final controller = BridgeController(tokenStorage: InMemoryTokenStorage());
       await controller.enterDemoMode(startTimers: false);
       addTearDown(controller.dispose);
 

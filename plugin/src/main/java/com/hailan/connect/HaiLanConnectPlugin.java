@@ -8,6 +8,7 @@ import com.hailan.connect.service.PlayerService;
 import com.hailan.connect.service.SystemMetricsService;
 import com.hailan.connect.web.BridgeHttpHandler;
 import com.hailan.connect.web.EmbeddedBridgeServer;
+import com.hailan.connect.web.TlsContextFactory;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
@@ -30,6 +31,7 @@ import java.util.Map;
 public final class HaiLanConnectPlugin extends JavaPlugin implements Listener {
 
     private BridgeConfig bridgeConfig;
+    private TlsContextFactory.TlsBundle tlsBundle;
     private SystemMetricsService metricsService;
     private ConsoleService consoleService;
     private EconomyService economyService;
@@ -68,8 +70,26 @@ public final class HaiLanConnectPlugin extends JavaPlugin implements Listener {
         this.consoleService = new ConsoleService(
                 this,
                 bridgeConfig.getConsoleHistorySize(),
-                bridgeConfig.getToken()
+                bridgeConfig.getAllSecretTokens()
         );
+
+        this.tlsBundle = null;
+        if (bridgeConfig.isTlsEnabled()) {
+            try {
+                this.tlsBundle = TlsContextFactory.loadOrCreate(
+                        getDataFolder().toPath(),
+                        bridgeConfig,
+                        getLogger()
+                );
+            } catch (Exception e) {
+                getLogger().severe("初始化内置 TLS 失败，桥接服务已中止启动（请检查 tls 配置或证书路径）: " + e.getMessage());
+                return;
+            }
+        } else if (!bridgeConfig.isLoopbackBind()) {
+            getLogger().warning("安全警告：当前在 " + bridgeConfig.getBindHost() + ":" + bridgeConfig.getPort()
+                    + " 上以明文 HTTP/WS 监听！公网直连存在窃听风险，强烈建议在 config.yml 中开启 tls.enabled: true，"
+                    + "或将 bind-host 设为 127.0.0.1 并前置 Nginx/Caddy TLS 反代。");
+        }
 
         BridgeHttpHandler httpHandler = new BridgeHttpHandler(
                 getPluginMeta().getVersion(),
@@ -82,8 +102,9 @@ public final class HaiLanConnectPlugin extends JavaPlugin implements Listener {
         );
 
         this.webServer = new EmbeddedBridgeServer(
-                this,
+                getPluginMeta().getVersion(),
                 bridgeConfig,
+                tlsBundle,
                 httpHandler,
                 metricsService,
                 consoleService,
@@ -100,8 +121,14 @@ public final class HaiLanConnectPlugin extends JavaPlugin implements Listener {
 
         try {
             this.webServer.start();
-            getLogger().info("HaiLanConnect HTTP/WS 服务已启动于 "
-                    + bridgeConfig.getBindHost() + ":" + bridgeConfig.getPort());
+            String proto = tlsBundle != null ? "HTTPS/WSS (TLS " + tlsBundle.mode() + ")" : "HTTP/WS (明文)";
+            getLogger().info("HaiLanConnect " + proto + " 服务已启动于 "
+                    + bridgeConfig.getBindHost() + ":" + bridgeConfig.getPort()
+                    + "（已加载 " + bridgeConfig.getTokens().size() + " 个认证密钥）");
+            if (tlsBundle != null) {
+                // Public certificate SHA-256 fingerprint for TOFU verification (NOT a secret)
+                getLogger().info("TLS 证书 SHA-256 指纹（首次连接 App 时核对）: " + tlsBundle.sha256Fingerprint());
+            }
         } catch (Exception e) {
             getLogger().severe("无法启动 HaiLanConnect 服务（端口 " + bridgeConfig.getPort() + "）: " + e.getMessage());
             return;
@@ -165,6 +192,7 @@ public final class HaiLanConnectPlugin extends JavaPlugin implements Listener {
             webServer.stop();
             webServer = null;
         }
+        this.tlsBundle = null;
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -203,6 +231,14 @@ public final class HaiLanConnectPlugin extends JavaPlugin implements Listener {
             case "status" -> {
                 sender.sendMessage(Component.text("==== HaiLanConnect 状态 ====", NamedTextColor.AQUA));
                 sender.sendMessage(Component.text("监听地址: " + bridgeConfig.getBindHost() + ":" + bridgeConfig.getPort(), NamedTextColor.GRAY));
+                sender.sendMessage(Component.text(
+                        "传输加密: " + (tlsBundle != null ? "TLS 已启用 (" + tlsBundle.mode() + ")" : "未启用 (明文 HTTP/WS)"),
+                        tlsBundle != null ? NamedTextColor.GREEN : NamedTextColor.YELLOW
+                ));
+                if (tlsBundle != null) {
+                    sender.sendMessage(Component.text("证书 SHA-256: " + tlsBundle.sha256Fingerprint(), NamedTextColor.GRAY));
+                }
+                sender.sendMessage(Component.text("已配置密钥数: " + bridgeConfig.getTokens().size() + "（含多角色吊销支持）", NamedTextColor.GRAY));
                 sender.sendMessage(Component.text("已连接 App 数: " + (webServer != null ? webServer.getConnectedClientCount() : 0), NamedTextColor.GRAY));
                 sender.sendMessage(Component.text("Vault 经济: " + (economyService.isAvailable() ? economyService.getProviderName() : "未连接"), NamedTextColor.GRAY));
                 sender.sendMessage(Component.text("LuckPerms: " + (luckPermsService.isAvailable() ? "已连接" : "未连接"), NamedTextColor.GRAY));
@@ -210,11 +246,11 @@ public final class HaiLanConnectPlugin extends JavaPlugin implements Listener {
             case "reload" -> {
                 stopBridge();
                 startBridge();
-                sender.sendMessage(Component.text("[HaiLanConnect] 配置与桥接服务已重新加载。", NamedTextColor.GREEN));
+                sender.sendMessage(Component.text("[HaiLanConnect] 配置、密钥列表与桥接服务已重新加载（已吊销密钥的会话已断开）。", NamedTextColor.GREEN));
             }
             case "token", "uri" -> {
                 sender.sendMessage(Component.text(
-                        "[HaiLanConnect] 出于安全策略，认证密钥绝不会输出到控制台或聊天栏，请直接打开服务端 plugins/HaiLanConnect/config.yml 查看或修改 security.token。",
+                        "[HaiLanConnect] 出于安全策略，认证密钥绝不会输出到控制台或聊天栏，请直接打开服务端 plugins/HaiLanConnect/config.yml 查看或修改 security.token / security.tokens。",
                         NamedTextColor.RED
                 ));
             }

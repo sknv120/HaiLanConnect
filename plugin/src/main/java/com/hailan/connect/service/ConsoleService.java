@@ -10,6 +10,9 @@ import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -27,16 +30,29 @@ public final class ConsoleService {
 
     private final JavaPlugin plugin;
     private final int maxHistory;
-    private final String secretToken;
+    private final List<String> secretTokens;
     private final Deque<ConsoleEntry> history = new ArrayDeque<>();
     private final AtomicLong sequence = new AtomicLong(0L);
     private volatile Consumer<ConsoleEntry> liveListener;
     private AbstractAppender appender;
 
     public ConsoleService(JavaPlugin plugin, int maxHistory, String secretToken) {
+        this(plugin, maxHistory, secretToken == null ? List.of() : List.of(secretToken));
+    }
+
+    public ConsoleService(JavaPlugin plugin, int maxHistory, Collection<String> secretTokens) {
         this.plugin = plugin;
         this.maxHistory = Math.max(50, maxHistory);
-        this.secretToken = (secretToken != null && secretToken.length() >= 4) ? secretToken : null;
+        List<String> normalized = new ArrayList<>();
+        if (secretTokens != null) {
+            for (String s : secretTokens) {
+                if (s != null && s.length() >= 4 && !normalized.contains(s)) {
+                    normalized.add(s);
+                }
+            }
+        }
+        normalized.sort(Comparator.comparingInt(String::length).reversed());
+        this.secretTokens = Collections.unmodifiableList(normalized);
     }
 
     public void setLiveListener(Consumer<ConsoleEntry> liveListener) {
@@ -45,7 +61,9 @@ public final class ConsoleService {
 
     public void start() {
         if (!(LogManager.getRootLogger() instanceof Logger rootLogger)) {
-            plugin.getLogger().warning("无法挂接 Log4j2 根日志器，控制台实时流将不可用。");
+            if (plugin != null) {
+                plugin.getLogger().warning("无法挂接 Log4j2 根日志器，控制台实时流将不可用。");
+            }
             return;
         }
         // Clean up any stale appender with the same name (e.g. after plugin reload)
@@ -74,35 +92,45 @@ public final class ConsoleService {
                     }
                 }
 
-                ConsoleEntry entry = new ConsoleEntry(
-                        sequence.incrementAndGet(),
+                recordEntry(
                         event.getTimeMillis(),
                         event.getLevel() != null ? event.getLevel().name() : "INFO",
                         loggerName,
                         event.getThreadName() != null ? event.getThreadName() : "main",
                         cleaned
                 );
-
-                synchronized (history) {
-                    history.addLast(entry);
-                    while (history.size() > maxHistory) {
-                        history.removeFirst();
-                    }
-                }
-
-                Consumer<ConsoleEntry> listener = liveListener;
-                if (listener != null) {
-                    try {
-                        listener.accept(entry);
-                    } catch (Throwable ignored) {
-                        // Never recursively log from inside a Log4j2 appender!
-                    }
-                }
             }
         };
 
         this.appender.start();
         rootLogger.addAppender(this.appender);
+    }
+
+    void recordEntry(long timestampMs, String level, String loggerName, String threadName, String cleanedMessage) {
+        ConsoleEntry entry = new ConsoleEntry(
+                sequence.incrementAndGet(),
+                timestampMs,
+                level,
+                loggerName,
+                threadName,
+                cleanedMessage
+        );
+
+        synchronized (history) {
+            history.addLast(entry);
+            while (history.size() > maxHistory) {
+                history.removeFirst();
+            }
+        }
+
+        Consumer<ConsoleEntry> listener = liveListener;
+        if (listener != null) {
+            try {
+                listener.accept(entry);
+            } catch (Throwable ignored) {
+                // Never recursively log from inside a Log4j2 appender!
+            }
+        }
     }
 
     public void stop() {
@@ -157,16 +185,25 @@ public final class ConsoleService {
         return Boolean.TRUE.equals(dispatched);
     }
 
-    private static String stripFormatting(String input) {
+    public static String stripFormatting(String input) {
+        if (input == null) {
+            return null;
+        }
         String noAnsi = ANSI_PATTERN.matcher(input).replaceAll("");
         return MC_COLOR_PATTERN.matcher(noAnsi).replaceAll("");
     }
 
-    private String redactSecrets(String input) {
-        if (input == null || secretToken == null) {
+    public String redactSecrets(String input) {
+        if (input == null || secretTokens.isEmpty()) {
             return input;
         }
-        return input.contains(secretToken) ? input.replace(secretToken, "***[REDACTED]***") : input;
+        String out = input;
+        for (String secret : secretTokens) {
+            if (out.contains(secret)) {
+                out = out.replace(secret, "***[REDACTED]***");
+            }
+        }
+        return out;
     }
 
     public record ConsoleEntry(

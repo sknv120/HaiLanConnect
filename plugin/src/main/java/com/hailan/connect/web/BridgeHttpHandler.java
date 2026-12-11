@@ -15,6 +15,7 @@ import org.bukkit.OfflinePlayer;
 
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 public final class BridgeHttpHandler {
@@ -50,7 +51,13 @@ public final class BridgeHttpHandler {
         return gson;
     }
 
-    public ApiResponse handle(String method, String path, Map<String, List<String>> query, String bodyText) {
+    public ApiResponse handle(
+            String method,
+            String path,
+            Map<String, List<String>> query,
+            String bodyText,
+            BridgeConfig.TokenEntry auth
+    ) {
         try {
             // Public health check endpoint
             if ("GET".equals(method) && "/api/ping".equals(path)) {
@@ -58,13 +65,28 @@ public final class BridgeHttpHandler {
                 ping.put("name", "HaiLanConnect");
                 ping.put("version", pluginVersion);
                 ping.put("displayName", config.getDisplayName());
+                ping.put("tlsEnabled", config.isTlsEnabled());
                 ping.put("timestampMs", System.currentTimeMillis());
                 return ApiResponse.success(ping);
             }
 
-            // Overview (VPS + JVM + Server TPS/MSPT/Uptime + Integrations)
+            if (auth == null) {
+                return ApiResponse.error(401, "未授权访问：请检查认证密钥是否正确");
+            }
+            BridgeConfig.Role role = auth.role();
+
+            // Authenticated identity & role capabilities (never returns secret token!)
+            if ("GET".equals(method) && "/api/v1/auth/me".equals(path)) {
+                return ApiResponse.success(auth.toPublicAuthMap());
+            }
+
+            // Overview (VPS + JVM + Server TPS/MSPT/Uptime + Integrations + Auth Role)
             if ("GET".equals(method) && "/api/v1/overview".equals(path)) {
-                return ApiResponse.success(metricsService.buildOverview(config, economyService, luckPermsService));
+                Map<String, Object> overview = new LinkedHashMap<>(
+                        metricsService.buildOverview(config, economyService, luckPermsService)
+                );
+                overview.put("auth", auth.toPublicAuthMap());
+                return ApiResponse.success(overview);
             }
 
             // Players
@@ -79,9 +101,16 @@ public final class BridgeHttpHandler {
                 return ApiResponse.success(playerService.lookupPlayer(q));
             }
             if ("POST".equals(method) && "/api/v1/players/action".equals(path)) {
+                if (!role.canModeratePlayers()) {
+                    return ApiResponse.error(403, "权限不足：当前只读密钥不允许执行玩家管理操作");
+                }
                 JsonObject json = parseJsonObject(bodyText);
                 String target = getString(json, "target", "");
                 String action = getString(json, "action", "");
+                String normalizedAction = action == null ? "" : action.trim().toLowerCase(Locale.ROOT);
+                if (("op".equals(normalizedAction) || "deop".equals(normalizedAction)) && !role.canManageOp()) {
+                    return ApiResponse.error(403, "权限不足：仅管理员密钥允许修改玩家 OP 权限");
+                }
                 String reason = getString(json, "reason", "");
                 String value = getString(json, "value", "");
                 long durationMinutes = getLong(json, "durationMinutes", 0L);
@@ -108,6 +137,9 @@ public final class BridgeHttpHandler {
                 return ApiResponse.success(economyService.getPlayerBalance(target));
             }
             if ("POST".equals(method) && "/api/v1/economy/modify".equals(path)) {
+                if (!role.canModifyEconomy()) {
+                    return ApiResponse.error(403, "权限不足：仅管理员密钥允许修改玩家经济余额");
+                }
                 JsonObject json = parseJsonObject(bodyText);
                 String playerQuery = getString(json, "player", "");
                 String operation = getString(json, "operation", "");
@@ -125,6 +157,9 @@ public final class BridgeHttpHandler {
                 return ApiResponse.success(payload);
             }
             if ("POST".equals(method) && "/api/v1/luckperms/groups/create".equals(path)) {
+                if (!role.canModifyLuckPerms()) {
+                    return ApiResponse.error(403, "权限不足：仅管理员密钥允许创建权限组");
+                }
                 JsonObject json = parseJsonObject(bodyText);
                 String name = getString(json, "name", "");
                 int weight = (int) getLong(json, "weight", 0L);
@@ -132,12 +167,18 @@ public final class BridgeHttpHandler {
                 return ApiResponse.success("权限组已创建", created);
             }
             if ("POST".equals(method) && "/api/v1/luckperms/groups/delete".equals(path)) {
+                if (!role.canModifyLuckPerms()) {
+                    return ApiResponse.error(403, "权限不足：仅管理员密钥允许删除权限组");
+                }
                 JsonObject json = parseJsonObject(bodyText);
                 String name = getString(json, "name", "");
                 luckPermsService.deleteGroup(name, config.isAuditLog());
                 return ApiResponse.success("权限组已删除", Map.of("name", name));
             }
             if ("POST".equals(method) && "/api/v1/luckperms/groups/modify".equals(path)) {
+                if (!role.canModifyLuckPerms()) {
+                    return ApiResponse.error(403, "权限不足：仅管理员密钥允许编辑权限组");
+                }
                 JsonObject json = parseJsonObject(bodyText);
                 String group = getString(json, "group", "");
                 String action = getString(json, "action", "");
@@ -156,6 +197,9 @@ public final class BridgeHttpHandler {
                 return ApiResponse.success(luckPermsService.getUserDetails(target.getUniqueId(), target.getName()));
             }
             if ("POST".equals(method) && "/api/v1/luckperms/user/modify".equals(path)) {
+                if (!role.canModifyLuckPerms()) {
+                    return ApiResponse.error(403, "权限不足：仅管理员密钥允许修改玩家权限");
+                }
                 JsonObject json = parseJsonObject(bodyText);
                 String playerQuery = getString(json, "player", "");
                 String action = getString(json, "action", "");
@@ -177,12 +221,18 @@ public final class BridgeHttpHandler {
                 return ApiResponse.success("玩家权限已更新", updated);
             }
 
-            // Console
+            // Console (strictly ADMIN only)
             if ("GET".equals(method) && "/api/v1/console/history".equals(path)) {
+                if (!role.canReadConsole()) {
+                    return ApiResponse.error(403, "权限不足：仅管理员密钥允许查看控制台日志");
+                }
                 int limit = parseInt(firstParam(query, "limit"), 200);
                 return ApiResponse.success(Map.of("entries", consoleService.getHistory(limit)));
             }
             if ("POST".equals(method) && "/api/v1/console/command".equals(path)) {
+                if (!role.canExecuteConsole()) {
+                    return ApiResponse.error(403, "权限不足：仅管理员密钥允许执行控制台指令");
+                }
                 JsonObject json = parseJsonObject(bodyText);
                 String command = getString(json, "command", "");
                 boolean executed = consoleService.dispatchCommand(command, config.isAuditLog());

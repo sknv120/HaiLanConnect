@@ -41,12 +41,10 @@ import io.netty.handler.codec.http.websocketx.TextWebSocketFrame;
 import io.netty.handler.codec.http.websocketx.WebSocketFrame;
 import io.netty.handler.codec.http.websocketx.WebSocketServerHandshaker;
 import io.netty.handler.codec.http.websocketx.WebSocketServerHandshakerFactory;
+import io.netty.util.AttributeKey;
 import io.netty.util.CharsetUtil;
-import org.bukkit.plugin.java.JavaPlugin;
 
 import java.net.InetSocketAddress;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -57,8 +55,12 @@ import java.util.concurrent.Executors;
 
 public final class EmbeddedBridgeServer {
 
-    private final JavaPlugin plugin;
+    private static final AttributeKey<BridgeConfig.TokenEntry> ATTR_AUTH_ENTRY =
+            AttributeKey.valueOf("hailan_auth_entry");
+
+    private final String pluginVersion;
     private final BridgeConfig config;
+    private final TlsContextFactory.TlsBundle tlsBundle;
     private final BridgeHttpHandler httpHandler;
     private final SystemMetricsService metricsService;
     private final ConsoleService consoleService;
@@ -82,16 +84,18 @@ public final class EmbeddedBridgeServer {
     private Channel serverChannel;
 
     public EmbeddedBridgeServer(
-            JavaPlugin plugin,
+            String pluginVersion,
             BridgeConfig config,
+            TlsContextFactory.TlsBundle tlsBundle,
             BridgeHttpHandler httpHandler,
             SystemMetricsService metricsService,
             ConsoleService consoleService,
             EconomyService economyService,
             LuckPermsService luckPermsService
     ) {
-        this.plugin = plugin;
+        this.pluginVersion = pluginVersion;
         this.config = config;
+        this.tlsBundle = tlsBundle;
         this.httpHandler = httpHandler;
         this.metricsService = metricsService;
         this.consoleService = consoleService;
@@ -100,6 +104,10 @@ public final class EmbeddedBridgeServer {
     }
 
     public void start() throws InterruptedException {
+        start(config.getPort());
+    }
+
+    public void start(int portOverride) throws InterruptedException {
         bossGroup = new NioEventLoopGroup(1);
         workerGroup = new NioEventLoopGroup(2);
 
@@ -111,6 +119,9 @@ public final class EmbeddedBridgeServer {
                 .childHandler(new ChannelInitializer<SocketChannel>() {
                     @Override
                     protected void initChannel(SocketChannel ch) {
+                        if (tlsBundle != null) {
+                            ch.pipeline().addLast("ssl", tlsBundle.sslContext().newHandler(ch.alloc()));
+                        }
                         ch.pipeline()
                                 .addLast("httpCodec", new HttpServerCodec())
                                 .addLast("httpAggregator", new HttpObjectAggregator(2 * 1024 * 1024))
@@ -118,8 +129,19 @@ public final class EmbeddedBridgeServer {
                     }
                 });
 
-        ChannelFuture bindFuture = bootstrap.bind(config.getBindHost(), config.getPort()).sync();
+        ChannelFuture bindFuture = bootstrap.bind(config.getBindHost(), portOverride).sync();
         this.serverChannel = bindFuture.channel();
+    }
+
+    public int getBoundPort() {
+        if (serverChannel != null && serverChannel.localAddress() instanceof InetSocketAddress isa) {
+            return isa.getPort();
+        }
+        return config.getPort();
+    }
+
+    public boolean isTlsActive() {
+        return tlsBundle != null;
     }
 
     public void stop() {
@@ -157,12 +179,21 @@ public final class EmbeddedBridgeServer {
         if (wsChannels.isEmpty()) {
             return;
         }
+        boolean requiresConsolePerm = "console_log".equals(type);
         String json = encodeWsEnvelope(type, data);
         for (Channel ch : wsChannels) {
-            if (ch.isActive() && ch.isWritable()) {
-                ch.writeAndFlush(new TextWebSocketFrame(json));
-            } else if (!ch.isActive()) {
+            if (!ch.isActive()) {
                 wsChannels.remove(ch);
+                continue;
+            }
+            if (requiresConsolePerm) {
+                BridgeConfig.TokenEntry entry = ch.attr(ATTR_AUTH_ENTRY).get();
+                if (entry == null || !entry.role().canReadConsole()) {
+                    continue;
+                }
+            }
+            if (ch.isWritable()) {
+                ch.writeAndFlush(new TextWebSocketFrame(json));
             }
         }
     }
@@ -199,7 +230,6 @@ public final class EmbeddedBridgeServer {
             return;
         }
         long now = System.currentTimeMillis();
-        // Throttle stale-entry sweeps & enforce a strict memory cap under random-IP floods
         if (authFailures.size() > AUTH_TRACKER_PRUNE_THRESHOLD
                 && (now - lastAuthPruneMs) >= AUTH_PRUNE_INTERVAL_MS) {
             lastAuthPruneMs = now;
@@ -243,32 +273,24 @@ public final class EmbeddedBridgeServer {
         }
     }
 
-    private boolean isAuthorized(FullHttpRequest req, Map<String, List<String>> query) {
-        String expected = config.getToken();
-        String provided = extractToken(req, query);
-        if (provided == null || expected == null) {
-            return false;
-        }
-        return MessageDigest.isEqual(
-                expected.getBytes(StandardCharsets.UTF_8),
-                provided.getBytes(StandardCharsets.UTF_8)
-        );
+    private BridgeConfig.TokenEntry authenticate(FullHttpRequest req) {
+        String provided = extractToken(req);
+        return config.authenticate(provided);
     }
 
-    private static String extractToken(FullHttpRequest req, Map<String, List<String>> query) {
+    /**
+     * Strictly accepts credentials via HTTP headers only (`Authorization: Bearer` or `X-Api-Key`).
+     * Query-string `?token=` is deliberately rejected so tokens never leak into proxy/access logs.
+     */
+    static String extractToken(FullHttpRequest req) {
         String authHeader = req.headers().get(HttpHeaderNames.AUTHORIZATION);
         if (authHeader != null && authHeader.regionMatches(true, 0, "Bearer ", 0, 7)) {
-            return authHeader.substring(7).trim();
+            String tok = authHeader.substring(7).trim();
+            return tok.isEmpty() ? null : tok;
         }
         String apiKeyHeader = req.headers().get("X-Api-Key");
         if (apiKeyHeader != null && !apiKeyHeader.isBlank()) {
             return apiKeyHeader.trim();
-        }
-        if (query != null) {
-            List<String> tokens = query.get("token");
-            if (tokens != null && !tokens.isEmpty() && tokens.get(0) != null) {
-                return tokens.get(0).trim();
-            }
         }
         return null;
     }
@@ -349,14 +371,16 @@ public final class EmbeddedBridgeServer {
                     sendJsonResponse(ctx, ApiResponse.error(429, "认证失败次数过多，请稍后再试"), false);
                     return;
                 }
-                if (!isAuthorized(req, query)) {
+                BridgeConfig.TokenEntry authEntry = authenticate(req);
+                if (authEntry == null) {
                     recordAuthFailure(remoteIp);
-                    sendJsonResponse(ctx, ApiResponse.error(401, "WebSocket 鉴权失败：认证密钥无效"), false);
+                    sendJsonResponse(ctx, ApiResponse.error(401, "WebSocket 鉴权失败：认证密钥无效（仅支持请求头鉴权）"), false);
                     return;
                 }
                 clearAuthFailure(remoteIp);
                 String host = req.headers().get(HttpHeaderNames.HOST);
-                String wsUrl = "ws://" + (host != null ? host : "localhost") + req.uri();
+                String wsScheme = tlsBundle != null ? "wss://" : "ws://";
+                String wsUrl = wsScheme + (host != null ? host : "localhost") + req.uri();
                 WebSocketServerHandshakerFactory wsFactory = new WebSocketServerHandshakerFactory(wsUrl, null, true, 1024 * 1024);
                 handshaker = wsFactory.newHandshaker(req);
                 if (handshaker == null) {
@@ -365,13 +389,22 @@ public final class EmbeddedBridgeServer {
                 }
                 handshaker.handshake(ctx.channel(), req).addListener((ChannelFutureListener) future -> {
                     if (future.isSuccess()) {
+                        ctx.channel().attr(ATTR_AUTH_ENTRY).set(authEntry);
                         wsChannels.add(ctx.channel());
                         workerExecutor.execute(() -> {
                             try {
+                                Map<String, Object> overview = new LinkedHashMap<>(
+                                        metricsService.buildOverview(config, economyService, luckPermsService)
+                                );
+                                overview.put("auth", authEntry.toPublicAuthMap());
+
                                 Map<String, Object> hello = new LinkedHashMap<>();
-                                hello.put("pluginVersion", plugin.getPluginMeta().getVersion());
-                                hello.put("overview", metricsService.buildOverview(config, economyService, luckPermsService));
-                                hello.put("history", consoleService.getHistory(120));
+                                hello.put("pluginVersion", pluginVersion);
+                                hello.put("auth", authEntry.toPublicAuthMap());
+                                hello.put("overview", overview);
+                                hello.put("history", authEntry.role().canReadConsole()
+                                        ? consoleService.getHistory(120)
+                                        : List.of());
                                 if (ctx.channel().isActive()) {
                                     ctx.channel().writeAndFlush(new TextWebSocketFrame(encodeWsEnvelope("hello", hello)));
                                 }
@@ -384,16 +417,18 @@ public final class EmbeddedBridgeServer {
             }
 
             boolean keepAlive = HttpUtil.isKeepAlive(req);
+            BridgeConfig.TokenEntry authEntry = null;
 
-            // Public /api/ping does not require token; all other endpoints require Bearer token
+            // Public /api/ping does not require token; all other endpoints require header token
             if (!"/api/ping".equals(path)) {
                 if (isRateLimited(remoteIp)) {
                     sendJsonResponse(ctx, ApiResponse.error(429, "认证失败次数过多，请稍后再试"), false);
                     return;
                 }
-                if (!isAuthorized(req, query)) {
+                authEntry = authenticate(req);
+                if (authEntry == null) {
                     recordAuthFailure(remoteIp);
-                    sendJsonResponse(ctx, ApiResponse.error(401, "未授权访问：请检查认证密钥是否正确"), false);
+                    sendJsonResponse(ctx, ApiResponse.error(401, "未授权访问：请检查认证密钥是否正确（仅支持请求头鉴权）"), false);
                     return;
                 }
                 clearAuthFailure(remoteIp);
@@ -401,10 +436,11 @@ public final class EmbeddedBridgeServer {
 
             String method = req.method().name();
             String body = req.content().toString(CharsetUtil.UTF_8);
+            final BridgeConfig.TokenEntry finalAuth = authEntry;
 
             // Offload business logic so Netty EventLoop never blocks on Paper main-thread sync calls
             workerExecutor.execute(() -> {
-                ApiResponse apiResponse = httpHandler.handle(method, path, query, body);
+                ApiResponse apiResponse = httpHandler.handle(method, path, query, body, finalAuth);
                 ctx.executor().execute(() -> {
                     if (ctx.channel().isActive()) {
                         sendJsonResponse(ctx, apiResponse, keepAlive);
@@ -449,6 +485,17 @@ public final class EmbeddedBridgeServer {
                     }
                 } else if ("command".equalsIgnoreCase(type) && obj.has("command")) {
                     String cmd = obj.get("command").getAsString();
+                    BridgeConfig.TokenEntry auth = channel.attr(ATTR_AUTH_ENTRY).get();
+                    if (auth == null || !auth.role().canExecuteConsole()) {
+                        if (channel.isActive()) {
+                            Map<String, Object> ack = new LinkedHashMap<>();
+                            ack.put("command", cmd);
+                            ack.put("executed", false);
+                            ack.put("error", "权限不足：仅管理员密钥允许执行控制台指令");
+                            channel.writeAndFlush(new TextWebSocketFrame(encodeWsEnvelope("command_ack", ack)));
+                        }
+                        return;
+                    }
                     boolean ok = consoleService.dispatchCommand(cmd, config.isAuditLog());
                     if (channel.isActive()) {
                         channel.writeAndFlush(new TextWebSocketFrame(

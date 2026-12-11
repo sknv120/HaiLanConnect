@@ -37,6 +37,11 @@ final class LuckPermsHook {
         this.luckPerms = rsp != null ? rsp.getProvider() : null;
     }
 
+    LuckPermsHook(JavaPlugin plugin, LuckPerms luckPerms) {
+        this.plugin = plugin;
+        this.luckPerms = luckPerms;
+    }
+
     boolean isHooked() {
         return luckPerms != null;
     }

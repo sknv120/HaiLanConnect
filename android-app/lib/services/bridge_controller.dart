@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:web_socket_channel/io.dart';
@@ -14,6 +15,8 @@ import '../models/system_metrics.dart';
 import '../theme/flclash_theme.dart';
 import 'api_client.dart';
 import 'demo_bridge_client.dart';
+import 'tls_http_client.dart';
+import 'token_storage.dart';
 
 enum BridgeConnectionState {
   disconnected,
@@ -36,6 +39,11 @@ class BridgeController extends ChangeNotifier {
   static const int _maxSamples = 60;
   static const int _maxConsoleLogs = 600;
 
+  final TokenStorage _tokenStorage;
+
+  BridgeController({TokenStorage? tokenStorage})
+      : _tokenStorage = tokenStorage ?? const SecureTokenStorage();
+
   // Appearance state (uses dedicated notifier so MaterialApp never rebuilds on logs/metrics)
   final ValueNotifier<int> appearanceRevision = ValueNotifier<int>(0);
   ThemeMode themeMode = ThemeMode.system;
@@ -49,16 +57,21 @@ class BridgeController extends ChangeNotifier {
   List<ServerProfile> profiles = [];
   String? activeProfileId;
 
-  // Connection state
+  // Connection & security state
   BridgeConnectionState connectionState = BridgeConnectionState.disconnected;
   String? lastError;
   int? wsLatencyMs;
   bool isDemoMode = false;
+  AuthInfo? authInfo;
+  UntrustedCertificateException? pendingCertChallenge;
+
   bool _shouldStayConnected = false;
   int _reconnectAttempts = 0;
+  int _connectEpoch = 0;
 
   DemoBridgeApiClient? _demoClient;
   Timer? _demoTimer;
+  HttpClient? _wsHttpClient;
   WebSocketChannel? _channel;
   StreamSubscription? _wsSub;
   Timer? _pingTimer;
@@ -86,6 +99,14 @@ class BridgeController extends ChangeNotifier {
   Color get seedColor =>
       FlClashTheme.presets[seedColorIndex.clamp(0, FlClashTheme.presets.length - 1)].color;
 
+  AuthRole get currentRole => authInfo?.role ?? AuthRole.admin;
+  bool get canReadConsole => currentRole.canReadConsole;
+  bool get canExecuteConsole => currentRole.canExecuteConsole;
+  bool get canModeratePlayers => currentRole.canModeratePlayers;
+  bool get canManageOp => currentRole.canManageOp;
+  bool get canModifyEconomy => currentRole.canModifyEconomy;
+  bool get canModifyLuckPerms => currentRole.canModifyLuckPerms;
+
   ServerProfile? get activeProfile {
     if (isDemoMode) return DemoBridgeApiClient.demoProfile;
     if (profiles.isEmpty) return null;
@@ -110,7 +131,7 @@ class BridgeController extends ChangeNotifier {
       connectionState == BridgeConnectionState.connecting ||
       connectionState == BridgeConnectionState.reconnecting;
 
-  Future<void> initialize() async {
+  Future<void> initialize({bool autoConnect = true}) async {
     final prefs = await SharedPreferences.getInstance();
 
     final modeIndex = prefs.getInt(_kThemeModeKey) ?? 0;
@@ -123,26 +144,52 @@ class BridgeController extends ChangeNotifier {
     appearanceRevision.value++;
 
     final rawProfiles = prefs.getString(_kProfilesKey);
+    bool migratedLegacyPlaintext = false;
     if (rawProfiles != null && rawProfiles.isNotEmpty) {
       try {
         final decoded = jsonDecode(rawProfiles) as List;
-        profiles = decoded
-            .whereType<Map>()
-            .map((e) => ServerProfile.fromJson(Map<String, dynamic>.from(e)))
-            .toList();
+        final loaded = <ServerProfile>[];
+        for (final item in decoded) {
+          if (item is! Map) continue;
+          final map = Map<String, dynamic>.from(item);
+          final id = (map['id'] ?? '').toString();
+          if (id.isEmpty) continue;
+
+          // One-time migration: move any legacy plaintext token into Keystore and scrub SharedPreferences
+          final legacyToken = (map['token'] ?? '').toString().trim();
+          String resolvedToken;
+          if (legacyToken.isNotEmpty) {
+            await _tokenStorage.writeToken(id, legacyToken);
+            resolvedToken = legacyToken;
+            migratedLegacyPlaintext = true;
+          } else {
+            if (map.containsKey('token')) {
+              migratedLegacyPlaintext = true;
+            }
+            resolvedToken = (await _tokenStorage.readToken(id)) ?? '';
+          }
+
+          loaded.add(ServerProfile.fromJson(map, tokenOverride: resolvedToken));
+        }
+        profiles = loaded;
       } catch (_) {
         profiles = [];
       }
     }
+
     activeProfileId = prefs.getString(_kActiveProfileKey);
     if (profiles.isNotEmpty &&
         (activeProfileId == null || !profiles.any((p) => p.id == activeProfileId))) {
       activeProfileId = profiles.first.id;
     }
 
+    if (migratedLegacyPlaintext) {
+      await _persistProfileMetadata();
+    }
+
     notifyListeners();
 
-    if (activeProfile != null) {
+    if (autoConnect && activeProfile != null) {
       unawaited(connect());
     }
   }
@@ -195,7 +242,11 @@ class BridgeController extends ChangeNotifier {
     await prefs.setBool(_kLiquidGlassHighQualityKey, value);
   }
 
-  Future<void> saveProfile(ServerProfile profile, {bool selectAfterSave = true}) async {
+  Future<void> saveProfile(
+    ServerProfile profile, {
+    bool selectAfterSave = true,
+    bool connectAfterSave = true,
+  }) async {
     if (isDemoMode && selectAfterSave) {
       _stopDemoInternal();
     }
@@ -208,10 +259,11 @@ class BridgeController extends ChangeNotifier {
     if (selectAfterSave || activeProfileId == null) {
       activeProfileId = profile.id;
     }
-    await _persistProfiles();
+    await _tokenStorage.writeToken(profile.id, profile.token);
+    await _persistProfileMetadata();
     notifyListeners();
 
-    if (selectAfterSave && activeProfileId == profile.id) {
+    if (selectAfterSave && connectAfterSave && activeProfileId == profile.id) {
       await connect();
     }
   }
@@ -219,13 +271,51 @@ class BridgeController extends ChangeNotifier {
   Future<void> deleteProfile(String id) async {
     final wasActive = activeProfileId == id;
     profiles.removeWhere((p) => p.id == id);
+    await _tokenStorage.deleteToken(id);
+    if (pendingCertChallenge?.profileId == id) {
+      pendingCertChallenge = null;
+    }
     if (wasActive) {
       if (!isDemoMode) {
         disconnect();
       }
       activeProfileId = profiles.isNotEmpty ? profiles.first.id : null;
     }
-    await _persistProfiles();
+    await _persistProfileMetadata();
+    notifyListeners();
+  }
+
+  Future<void> clearPinnedCertificate(String profileId) async {
+    final idx = profiles.indexWhere((p) => p.id == profileId);
+    if (idx < 0) return;
+    profiles[idx] = profiles[idx].copyWith(clearCertFingerprint: true);
+    await _persistProfileMetadata();
+    notifyListeners();
+  }
+
+  Future<void> pinCertificateForProfile(String profileId, String fingerprint) async {
+    final normalized = ServerProfile.normalizeFingerprint(fingerprint);
+    if (normalized == null) return;
+    final idx = profiles.indexWhere((p) => p.id == profileId);
+    if (idx < 0) return;
+    profiles[idx] = profiles[idx].copyWith(certFingerprint: normalized);
+    await _persistProfileMetadata();
+    notifyListeners();
+  }
+
+  Future<void> trustPendingCertificate() async {
+    final challenge = pendingCertChallenge;
+    if (challenge == null) return;
+    pendingCertChallenge = null;
+    await pinCertificateForProfile(challenge.profileId, challenge.sha256Fingerprint);
+    if (activeProfile?.id == challenge.profileId) {
+      await connect();
+    }
+  }
+
+  void dismissPendingCertificate() {
+    if (pendingCertChallenge == null) return;
+    pendingCertChallenge = null;
     notifyListeners();
   }
 
@@ -235,7 +325,7 @@ class BridgeController extends ChangeNotifier {
     }
     if (activeProfileId == id && isConnected) return;
     activeProfileId = id;
-    await _persistProfiles();
+    await _persistProfileMetadata();
     _resetServerData();
     notifyListeners();
     if (autoConnect) {
@@ -243,11 +333,12 @@ class BridgeController extends ChangeNotifier {
     }
   }
 
-  Future<void> _persistProfiles() async {
+  /// Writes ONLY non-secret metadata to SharedPreferences; auth tokens live exclusively in [TokenStorage].
+  Future<void> _persistProfileMetadata() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
       _kProfilesKey,
-      jsonEncode(profiles.map((p) => p.toJson()).toList()),
+      jsonEncode(profiles.map((p) => p.toMetadataJson()).toList()),
     );
     if (activeProfileId != null) {
       await prefs.setString(_kActiveProfileKey, activeProfileId!);
@@ -258,6 +349,8 @@ class BridgeController extends ChangeNotifier {
 
   void _resetServerData() {
     overview = null;
+    authInfo = null;
+    pendingCertChallenge = null;
     metricHistory.clear();
     consoleLogs.clear();
     playersOverview = null;
@@ -273,6 +366,7 @@ class BridgeController extends ChangeNotifier {
   bool _inDemoTick = false;
 
   Future<void> enterDemoMode({bool startTimers = true}) async {
+    _connectEpoch++;
     _shouldStayConnected = false;
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
@@ -282,6 +376,7 @@ class BridgeController extends ChangeNotifier {
 
     _resetServerData();
     isDemoMode = true;
+    authInfo = const AuthInfo(tokenId: 'demo-admin', role: AuthRole.admin);
     final demo = DemoBridgeApiClient(
       onLogGenerated: (entry) {
         consoleLogs.add(entry);
@@ -376,7 +471,9 @@ class BridgeController extends ChangeNotifier {
       return;
     }
 
+    _connectEpoch++;
     _cleanupSocketOnly();
+    pendingCertChallenge = null;
     _shouldStayConnected = true;
     _reconnectAttempts = 0;
     lastError = null;
@@ -387,10 +484,12 @@ class BridgeController extends ChangeNotifier {
   }
 
   void disconnect() {
+    _connectEpoch++;
     _shouldStayConnected = false;
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
     _cleanupSocketOnly();
+    pendingCertChallenge = null;
     connectionState = BridgeConnectionState.disconnected;
     wsLatencyMs = null;
     notifyListeners();
@@ -405,32 +504,63 @@ class BridgeController extends ChangeNotifier {
       _channel?.sink.close();
     } catch (_) {}
     _channel = null;
+    try {
+      _wsHttpClient?.close(force: true);
+    } catch (_) {}
+    _wsHttpClient = null;
   }
 
   Future<void> _openWebSocket(ServerProfile profile) async {
+    final epoch = ++_connectEpoch;
+    UntrustedCertificateException? certError;
+    final httpClient = createPinnedHttpClient(
+      profile,
+      timeout: const Duration(seconds: 8),
+      onUntrustedCert: (err) => certError = err,
+    );
+    _wsHttpClient = httpClient;
+
     try {
       final channel = IOWebSocketChannel.connect(
         profile.wsUri,
         headers: {'Authorization': 'Bearer ${profile.token}'},
         connectTimeout: const Duration(seconds: 8),
         pingInterval: const Duration(seconds: 20),
+        customClient: httpClient,
       );
       _channel = channel;
       await channel.ready;
 
+      // Ignore stale handshake if user switched nodes / disconnected while connecting
+      if (epoch != _connectEpoch) {
+        try {
+          await channel.sink.close();
+        } catch (_) {}
+        try {
+          httpClient.close(force: true);
+        } catch (_) {}
+        return;
+      }
+
       connectionState = BridgeConnectionState.connected;
       _reconnectAttempts = 0;
       lastError = null;
+      pendingCertChallenge = null;
       notifyListeners();
 
       _startHeartbeat();
 
       _wsSub = channel.stream.listen(
-        _handleWsMessage,
+        (raw) {
+          if (epoch != _connectEpoch) return;
+          _handleWsMessage(raw);
+        },
         onError: (Object err) {
+          if (epoch != _connectEpoch) return;
           _handleSocketDropped('连接异常: $err');
         },
         onDone: () {
+          if (epoch != _connectEpoch) return;
           _handleSocketDropped('连接已断开');
         },
         cancelOnError: true,
@@ -441,8 +571,25 @@ class BridgeController extends ChangeNotifier {
       unawaited(refreshEconomy(silent: true));
       unawaited(refreshLuckPermsGroups(silent: true));
     } catch (e) {
+      if (epoch != _connectEpoch) return;
+      if (certError != null) {
+        _handleUntrustedCertificate(certError!);
+        return;
+      }
       _handleSocketDropped('无法连接服务器: $e');
     }
+  }
+
+  void _handleUntrustedCertificate(UntrustedCertificateException err) {
+    _shouldStayConnected = false;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    _cleanupSocketOnly();
+    wsLatencyMs = null;
+    pendingCertChallenge = err;
+    lastError = err.toString();
+    connectionState = BridgeConnectionState.error;
+    notifyListeners();
   }
 
   void _startHeartbeat() {
@@ -462,11 +609,13 @@ class BridgeController extends ChangeNotifier {
   }
 
   String _scrubSecrets(String msg) {
-    final tok = activeProfile?.token;
-    if (tok != null && tok.length >= 4 && msg.contains(tok)) {
-      return msg.replaceAll(tok, '***');
+    var out = msg;
+    for (final p in profiles) {
+      if (p.token.length >= 4 && out.contains(p.token)) {
+        out = out.replaceAll(p.token, '***');
+      }
     }
-    return msg;
+    return out;
   }
 
   void _handleSocketDropped(String reason) {
@@ -509,6 +658,9 @@ class BridgeController extends ChangeNotifier {
         case 'hello':
           if (data is Map) {
             final map = Map<String, dynamic>.from(data);
+            if (map['auth'] is Map) {
+              authInfo = AuthInfo.fromJson(Map<String, dynamic>.from(map['auth'] as Map));
+            }
             if (map['overview'] is Map) {
               _applyOverview(
                 OverviewData.fromJson(Map<String, dynamic>.from(map['overview'] as Map)),
@@ -566,6 +718,9 @@ class BridgeController extends ChangeNotifier {
 
   void _applyOverview(OverviewData next) {
     overview = next;
+    if (next.auth != null) {
+      authInfo = next.auth;
+    }
     metricHistory.add(
       MetricSample(
         timestamp: DateTime.now(),
@@ -589,6 +744,8 @@ class BridgeController extends ChangeNotifier {
       final data = await client.fetchOverview();
       _applyOverview(data);
       notifyListeners();
+    } on UntrustedCertificateException catch (err) {
+      _handleUntrustedCertificate(err);
     } catch (_) {}
   }
 
@@ -650,6 +807,9 @@ class BridgeController extends ChangeNotifier {
   }
 
   Future<String> sendConsoleCommand(String rawCommand) async {
+    if (!canExecuteConsole) {
+      throw const ApiException(403, '权限不足：仅管理员密钥可执行控制台指令');
+    }
     final trimmed = rawCommand.trim();
     if (trimmed.isEmpty) {
       throw const ApiException(400, '指令不能为空');
@@ -674,6 +834,7 @@ class BridgeController extends ChangeNotifier {
   }
 
   Future<void> reloadConsoleHistory() async {
+    if (!canReadConsole) return;
     final client = apiClient;
     if (client == null) return;
     final list = await client.fetchConsoleHistory(limit: 250);

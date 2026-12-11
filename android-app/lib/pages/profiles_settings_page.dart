@@ -3,12 +3,14 @@ import 'package:flutter/material.dart';
 import '../models/server_profile.dart';
 import '../services/api_client.dart';
 import '../services/bridge_controller.dart';
+import '../services/tls_http_client.dart';
 import '../theme/flclash_theme.dart';
 import '../widgets/elastic_motion.dart';
 import '../widgets/fl_card.dart';
 import '../widgets/fl_controls.dart';
 import '../widgets/fl_navigation_dock.dart';
 import '../widgets/fl_toast.dart';
+import '../widgets/tls_trust_sheet.dart';
 
 /// Opens the ultra-clean 3-field FlClash floating sheet to add or edit a Paper server:
 /// Address + Port + Auth Token (from `plugins/HaiLanConnect/config.yml`).
@@ -27,7 +29,13 @@ Future<void> showServerConnectSheet(
   if (saved != null) {
     await controller.saveProfile(saved, selectAfterSave: true);
     if (context.mounted) {
-      FlToast.success(context, '已保存并连接 ${saved.name} (${saved.endpointLabel})');
+      if (controller.pendingCertChallenge != null) {
+        FlToast.info(context, '已保存 ${saved.name}，请核对服务器 TLS 证书指纹');
+      } else if (controller.isConnected) {
+        FlToast.success(context, '已保存并连接 ${saved.name} (${saved.endpointLabel})');
+      } else {
+        FlToast.info(context, '已保存 ${saved.name} (${saved.endpointLabel})');
+      }
     }
   }
 }
@@ -61,9 +69,9 @@ class _ServerConnectSheetBodyState extends State<_ServerConnectSheetBody> {
     _nameCtrl = TextEditingController(
       text: (e != null && e.name != e.host) ? e.name : '',
     );
-    _useTls = e?.useTls ?? false;
+    _useTls = e?.useTls ?? true;
     _showAdvanced = e != null &&
-        (e.useTls || (e.name.isNotEmpty && e.name != e.host));
+        (!e.useTls || (e.name.isNotEmpty && e.name != e.host));
   }
 
   @override
@@ -91,13 +99,19 @@ class _ServerConnectSheetBodyState extends State<_ServerConnectSheetBody> {
       return;
     }
     final customName = _nameCtrl.text.trim();
+    final existing = widget.existing;
+    final endpointUnchanged = existing != null &&
+        existing.host == parsed.host &&
+        existing.port == parsed.port &&
+        existing.useTls == parsed.useTls;
     final profile = ServerProfile(
-      id: widget.existing?.id ?? 'srv_${DateTime.now().millisecondsSinceEpoch}',
+      id: existing?.id ?? 'srv_${DateTime.now().millisecondsSinceEpoch}',
       name: customName.isEmpty ? parsed.host : customName,
       host: parsed.host,
       port: parsed.port,
       token: token,
       useTls: parsed.useTls,
+      certFingerprint: endpointUnchanged ? existing.certFingerprint : null,
     );
     Navigator.pop(context, profile);
   }
@@ -206,7 +220,7 @@ class _ServerConnectSheetBodyState extends State<_ServerConnectSheetBody> {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  '出于安全策略，认证密钥仅保存在服务端 plugins/HaiLanConnect/config.yml 中，绝不会在控制台输出。',
+                  '默认启用内置 TLS 加密直连（首次自动校验 SHA-256 指纹）；密钥保存在服务端 config.yml 与手机 Keystore 硬件加密存储中。',
                   style: FlText.caption(context).copyWith(height: 1.4),
                 ),
               ),
@@ -279,12 +293,17 @@ class _ServerConnectSheetBodyState extends State<_ServerConnectSheetBody> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'HTTPS / WSS 加密',
+                              'HTTPS / WSS 加密（强烈推荐）',
                               style: FlText.subheadline(context, emphasized: true),
                             ),
                             Text(
-                              '前端配置了 TLS 反向代理时开启',
-                              style: FlText.caption(context),
+                              _useTls
+                                  ? '已开启端到端 TLS 加密，支持插件内置自签证书 TOFU 固定'
+                                  : '已关闭加密：密钥与指令将明文传输，仅限受信任内网使用',
+                              style: FlText.caption(
+                                context,
+                                color: _useTls ? null : scheme.error,
+                              ),
                             ),
                           ],
                         ),
@@ -398,10 +417,21 @@ class ProfilesSettingsPage extends StatelessWidget {
       final overview = await api.fetchOverview();
       sw.stop();
       if (context.mounted) {
+        final roleTag = overview.auth != null ? ' · ${overview.auth!.role.labelZh}' : '';
         FlToast.success(
           context,
-          '连接成功 (${sw.elapsedMilliseconds}ms) · ${overview.server.name} · TPS ${overview.server.tps1m.toStringAsFixed(1)}',
+          '连接成功 (${sw.elapsedMilliseconds}ms) · ${overview.server.name}$roleTag · TPS ${overview.server.tps1m.toStringAsFixed(1)}',
         );
+      }
+    } on UntrustedCertificateException catch (challenge) {
+      if (!context.mounted) return;
+      final trusted = await showTlsTrustSheet(context, challenge: challenge);
+      if (trusted && context.mounted) {
+        await controller.pinCertificateForProfile(profile.id, challenge.sha256Fingerprint);
+        final updated = profile.copyWith(certFingerprint: challenge.sha256Fingerprint);
+        if (context.mounted) {
+          await _testProfile(context, updated);
+        }
       }
     } catch (e) {
       if (context.mounted) {
@@ -534,7 +564,13 @@ class ProfilesSettingsPage extends StatelessWidget {
                               ),
                               if (p.useTls) ...[
                                 const SizedBox(width: 6),
-                                const FlStatusPill(label: 'TLS', tone: FlPillTone.ok),
+                                FlStatusPill(
+                                  label: p.hasPinnedCert ? 'TLS · 已固定' : 'TLS',
+                                  tone: FlPillTone.ok,
+                                ),
+                              ] else ...[
+                                const SizedBox(width: 6),
+                                const FlStatusPill(label: '明文', tone: FlPillTone.warn),
                               ],
                             ],
                           ),
@@ -565,15 +601,23 @@ class ProfilesSettingsPage extends StatelessWidget {
                               existing: p,
                             );
                             break;
+                          case 'unpin':
+                            await controller.clearPinnedCertificate(p.id);
+                            if (context.mounted) {
+                              FlToast.info(context, '已清除 ${p.name} 的固定证书指纹，下次连接将重新核对');
+                            }
+                            break;
                           case 'delete':
                             await controller.deleteProfile(p.id);
                             break;
                         }
                       },
-                      itemBuilder: (_) => const [
-                        PopupMenuItem(value: 'test', child: Text('测试连通性')),
-                        PopupMenuItem(value: 'edit', child: Text('编辑配置')),
-                        PopupMenuItem(value: 'delete', child: Text('删除节点')),
+                      itemBuilder: (_) => [
+                        const PopupMenuItem(value: 'test', child: Text('测试连通性')),
+                        const PopupMenuItem(value: 'edit', child: Text('编辑配置')),
+                        if (p.hasPinnedCert)
+                          const PopupMenuItem(value: 'unpin', child: Text('重置固定证书')),
+                        const PopupMenuItem(value: 'delete', child: Text('删除节点')),
                       ],
                     ),
                   ],
@@ -738,7 +782,7 @@ class ProfilesSettingsPage extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.all(16),
               child: Text(
-                'HaiLanConnect v1.3.1 · Liquid Glass & Atomic Motion\n配合 Paper 1.21.x 插件 HaiLanConnect 使用，实时监控 VPS CPU / 内存 / 负载热力图 / 运行时长与 TPS，并集成 Vault 经济、LuckPerms 权限组、玩家控制与流式控制台。',
+                'HaiLanConnect v2.0.0 · Liquid Glass & Zero-Trust TLS\n配合 Paper 1.21.x 插件 HaiLanConnect 使用，内置端到端 TLS + TOFU 证书指纹固定、Android Keystore 硬件加密密钥存储与三级角色分级，实时监控 VPS CPU / 内存 / 负载热力图 / 运行时长与 TPS，并集成 Vault 经济、LuckPerms 权限组、玩家控制与流式控制台。',
                 style: FlText.footnote(context).copyWith(height: 1.55),
               ),
             ),

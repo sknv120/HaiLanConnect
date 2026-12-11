@@ -5,17 +5,47 @@
 server:
   # 监听地址，0.0.0.0 表示允许外网/局域网连接，127.0.0.1 仅允许本机反代连接
   bind-host: "0.0.0.0"
-  # 单端口同时提供 HTTP REST API 与 WebSocket (/ws)
+  # 单端口同时提供 HTTPS/HTTP REST API 与 WSS/WebSocket (/ws)
   port: 25580
   # 在 App 中展示的服务器名称
   display-name: "我的世界 Paper 服务器"
 
+tls:
+  # 强烈建议保持开启：插件内置 TLS 加密（HTTPS + WSS），公网直连也能端到端防窃听。
+  # 若已在同机 Nginx / Caddy 等反向代理处终结 TLS，可设为 false 并将 bind-host 改为 127.0.0.1。
+  enabled: true
+  # 证书模式：
+  #   auto   -> 首次启动自动生成 10 年期自签 ECDSA 证书至 plugins/HaiLanConnect/certs/hailan-tls.p12，
+  #             App 首次连接会展示 SHA-256 指纹供核对并固定（TOFU 信任模型）。
+  #   custom -> 使用自定义 PEM 证书链与私钥（如 Let's Encrypt / ZeroSSL）
+  mode: "auto"
+  # auto 模式自动生成的 PKCS#12 证书库路径（相对于插件数据目录）
+  keystore-path: "certs/hailan-tls.p12"
+  # custom 模式下的 PEM 证书链与私钥路径（相对于插件数据目录，或填绝对路径）
+  cert-path: "certs/fullchain.pem"
+  key-path: "certs/privkey.pem"
+
 security:
-  # 认证密钥（Token）。
-  # 安全策略：本插件绝对不会在控制台、日志或指令中输出该密钥！
+  # 主管理员认证密钥（角色：admin，最高权限）。
+  # 安全策略：本插件绝对不会在控制台、日志、聊天栏或 URL 查询参数中输出/接受该密钥！
   # 留空或保持 CHANGE_ME 将在首次启动时自动生成 32 位高强度随机密钥并写入本文件；
   # 请直接打开 plugins/HaiLanConnect/config.yml 查看或自定义修改，保存后执行 /hailan reload 生效。
   token: "CHANGE_ME"
+  # 多设备 / 多角色可吊销密钥列表（可选）。
+  # 删除某条记录并执行 /hailan reload 后，该设备当前的 WebSocket 连接会立即断开且密钥失效。
+  # 支持的角色（role）：
+  #   viewer    -> 只读监控（查看 VPS/TPS/热力图/玩家/经济/权限组，禁止查看/执行控制台及任何写操作）
+  #   moderator -> 运维协管（含只读权限 + 踢人/封禁/解封/私信/传送/回血/切换模式/公告，禁止 OP/经济/权限/控制台）
+  #   admin     -> 完整管理员权限（含控制台、OP、Vault 经济修改、LuckPerms 权限修改）
+  # 示例：
+  # tokens:
+  #   - id: "mod-phone"
+  #     role: "moderator"
+  #     token: "请替换为至少16位随机密钥"
+  #   - id: "status-screen"
+  #     role: "viewer"
+  #     token: "请替换为至少16位随机密钥"
+  tokens: []
   # IP 白名单（留空列表表示允许所有通过 Token 鉴权的来源）
   ip-whitelist: []
   # 是否记录来自 App 的管理操作审计日志到控制台

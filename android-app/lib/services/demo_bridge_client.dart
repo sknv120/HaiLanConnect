@@ -593,6 +593,7 @@ class DemoBridgeApiClient extends BridgeApiClient {
         luckPermsAvailable: true,
       ),
       heatmap: _buildDemoHeatmap(nowMs),
+      auth: const AuthInfo(tokenId: 'demo-admin', role: AuthRole.admin),
     );
   }
 

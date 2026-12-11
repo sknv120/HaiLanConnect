@@ -1,3 +1,54 @@
+enum AuthRole {
+  viewer,
+  moderator,
+  admin;
+
+  static AuthRole fromWire(String? raw) {
+    switch ((raw ?? '').trim().toLowerCase()) {
+      case 'admin':
+      case 'owner':
+      case 'operator':
+        return AuthRole.admin;
+      case 'moderator':
+      case 'mod':
+      case 'staff':
+        return AuthRole.moderator;
+      default:
+        return AuthRole.viewer;
+    }
+  }
+
+  String get labelZh => switch (this) {
+        AuthRole.viewer => '只读',
+        AuthRole.moderator => '运维',
+        AuthRole.admin => '管理员',
+      };
+
+  bool get canReadConsole => this == AuthRole.admin;
+  bool get canExecuteConsole => this == AuthRole.admin;
+  bool get canModeratePlayers => this == AuthRole.moderator || this == AuthRole.admin;
+  bool get canManageOp => this == AuthRole.admin;
+  bool get canModifyEconomy => this == AuthRole.admin;
+  bool get canModifyLuckPerms => this == AuthRole.admin;
+}
+
+class AuthInfo {
+  final String tokenId;
+  final AuthRole role;
+
+  const AuthInfo({
+    required this.tokenId,
+    required this.role,
+  });
+
+  factory AuthInfo.fromJson(Map<String, dynamic> json) {
+    return AuthInfo(
+      tokenId: (json['tokenId'] ?? 'default').toString(),
+      role: AuthRole.fromWire(json['role']?.toString()),
+    );
+  }
+}
+
 class MetricSample {
   final DateTime timestamp;
   final double systemCpu;
@@ -114,6 +165,7 @@ class OverviewData {
   final JvmMetricsInfo jvm;
   final IntegrationsInfo integrations;
   final HeatmapData? heatmap;
+  final AuthInfo? auth;
 
   const OverviewData({
     required this.timestampMs,
@@ -122,10 +174,12 @@ class OverviewData {
     required this.jvm,
     required this.integrations,
     this.heatmap,
+    this.auth,
   });
 
   factory OverviewData.fromJson(Map<String, dynamic> json) {
     final hmRaw = json['heatmap'];
+    final authRaw = json['auth'];
     return OverviewData(
       timestampMs: _toInt(json['timestampMs']),
       server: ServerMetricsInfo.fromJson(_toMap(json['server'])),
@@ -133,6 +187,7 @@ class OverviewData {
       jvm: JvmMetricsInfo.fromJson(_toMap(json['jvm'])),
       integrations: IntegrationsInfo.fromJson(_toMap(json['integrations'])),
       heatmap: hmRaw is Map ? HeatmapData.fromJson(Map<String, dynamic>.from(hmRaw)) : null,
+      auth: authRaw is Map ? AuthInfo.fromJson(Map<String, dynamic>.from(authRaw)) : null,
     );
   }
 }
