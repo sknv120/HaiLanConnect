@@ -16,8 +16,6 @@
 
 一套面向 Minecraft Java **Paper 1.21.x**（兼容 Purpur / Leaves）的现代远程管理方案，由内置 TLS + RBAC 权限分级的 **Paper 桥接插件 (`plugin/`)** 与采用 **Material Design 3 液态玻璃视觉与物理弹簧动效** 的 **Android 客户端 (`android-app/`)** 组成。
 
-> **v1.0.0 是初代测试版本，仅供测试和体验，不建议在生产环境中使用。Android APK 使用 CI 开发签名。**
-
 ## 界面预览
 
 > 以下截图均由 CI 在真机比例下通过内置交互式 **演示模式 (Demo Mode)** 自动渲染生成。
@@ -83,10 +81,10 @@
 ### 下载发布版
 前往 [**GitHub Releases**](https://github.com/sknv120/HaiLanConnect/releases) 下载对应版本的：
 - `HaiLanConnect-<version>.jar`（Paper 1.21.x 插件）
-- `HaiLanConnect-Android-release.apk`（测试版 Android 客户端；v1.0.0 使用 CI 开发签名）
+- `HaiLanConnect-Android-release.apk`（正式签名 Android 客户端）
 
 ### 服务端部署
-1. 将 `HaiLanConnect-1.0.0.jar` 放入 Paper 1.21.x 服务端的 `plugins/` 目录（按需安装 **Vault + 经济插件** 及 **LuckPerms**）。
+1. 将 `HaiLanConnect-2.0.0.jar` 放入 Paper 1.21.x 服务端的 `plugins/` 目录（按需安装 **Vault + 经济插件** 及 **LuckPerms**）。
 2. 启动服务端，自动生成 `plugins/HaiLanConnect/config.yml`（默认开启内置 TLS 并生成 32 位随机主密钥）与自签名证书 `plugins/HaiLanConnect/certs/hailan-tls.p12`。
 3. 防火墙放行桥接端口（默认 TCP `25580`）。
 4. 直接打开 `plugins/HaiLanConnect/config.yml` 查看 `security.token`（也可在 `security.tokens` 添加 `viewer` / `moderator` 设备密钥，保存后执行 `/hailan reload` 生效）。
@@ -114,7 +112,7 @@ flutter build apk --release
 ```
 
 ### 发布签名环境变量（Android Release）
-v1.0.0 是测试版，APK 使用 CI 开发签名，不适合生产部署。其他正式签名 Release 需在仓库配置以下 GitHub Actions Secrets：
+仓库 CI 在推送 `v*` 标签时会强制校验以下 GitHub Actions Secrets，杜绝误发 debug 签名包：
 - `ANDROID_KEYSTORE_BASE64`（正式签名 `.p12` / `.jks` 文件的 Base64 编码）
 - `ANDROID_KEYSTORE_PASSWORD`
 - `ANDROID_KEY_ALIAS`
