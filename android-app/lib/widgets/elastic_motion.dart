@@ -41,8 +41,9 @@ class AtomicSpringCurve extends Curve {
   double transformInternal(double t) => _sim.x(t * seconds) + _residual * t;
 }
 
-/// Staggered OriginOS 7 Atomic Motion entrance wrapper for dashboard cards & groups:
-/// gently springs upward (+16dp -> 0) with subtle scale bloom (0.965 -> 1.0) on mount.
+/// Staggered OriginOS 7 Atomic Motion entrance wrapper for dashboard cards:
+/// pure GPU-composited Transform (zero saveLayer Opacity FBO!) over a
+/// RepaintBoundary-cached child for locked 120fps entry.
 class AtomicReveal extends StatefulWidget {
   final Widget child;
   final int index;
@@ -53,8 +54,8 @@ class AtomicReveal extends StatefulWidget {
     super.key,
     required this.child,
     this.index = 0,
-    this.stagger = const Duration(milliseconds: 38),
-    this.slideOffsetY = 16.0,
+    this.stagger = const Duration(milliseconds: 24),
+    this.slideOffsetY = 14.0,
   });
 
   @override
@@ -71,9 +72,9 @@ class _AtomicRevealState extends State<AtomicReveal>
     super.initState();
     _ctrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 380),
+      duration: const Duration(milliseconds: 280),
     );
-    final delayMs = (widget.index.clamp(0, 8)) * widget.stagger.inMilliseconds;
+    final delayMs = (widget.index.clamp(0, 4)) * widget.stagger.inMilliseconds;
     if (delayMs == 0) {
       _ctrl.forward();
     } else {
@@ -96,32 +97,28 @@ class _AtomicRevealState extends State<AtomicReveal>
       animation: _ctrl,
       builder: (context, child) {
         final done = _ctrl.isCompleted;
-        final p = done ? 1.0 : AtomicSpringCurve.standard.transform(_ctrl.value);
-        final opacity = done ? 1.0 : (_ctrl.value * 2.1).clamp(0.0, 1.0);
+        final p = done ? 1.0 : AtomicSpringCurve.snappy.transform(_ctrl.value);
         final dy = done ? 0.0 : widget.slideOffsetY * (1.0 - p);
-        final scale = done ? 1.0 : (0.968 + 0.032 * p);
-        // Keep Opacity + Transform unconditionally in tree so descendant State
-        // is never remounted on completion (RenderOpacity skips saveLayer at 1.0).
-        return Opacity(
-          opacity: opacity,
-          child: Transform(
-            alignment: Alignment.topCenter,
-            transform: done
-                ? Matrix4.identity()
-                : (Matrix4.identity()
-                  ..translateByDouble(0.0, dy, 0.0, 1.0)
-                  ..scaleByDouble(scale, scale, 1.0, 1.0)),
-            child: child,
-          ),
+        final scale = done ? 1.0 : (0.972 + 0.028 * p);
+        // Pure GPU TransformLayer (no Opacity saveLayer!) kept unconditionally
+        // in tree so descendant State is never remounted on completion.
+        return Transform(
+          alignment: Alignment.topCenter,
+          transform: done
+              ? Matrix4.identity()
+              : (Matrix4.identity()
+                ..translateByDouble(0.0, dy, 0.0, 1.0)
+                ..scaleByDouble(scale, scale, 1.0, 1.0)),
+          child: child,
         );
       },
-      child: widget.child,
+      child: RepaintBoundary(child: widget.child),
     );
   }
 }
 
-/// Smooth interpolated numeric ticker (OriginOS Atomic Widget style) that glides
-/// tabular numbers between updates instead of snapping abruptly.
+/// Smooth interpolated numeric ticker (OriginOS Atomic Widget style) isolated
+/// inside its own RepaintBoundary so live updates never dirty parent cards or glass atlases.
 class AtomicNumberText extends StatelessWidget {
   final double? value;
   final String Function(double value) formatter;
@@ -135,7 +132,7 @@ class AtomicNumberText extends StatelessWidget {
     required this.formatter,
     this.placeholder = '--',
     this.style,
-    this.duration = const Duration(milliseconds: 360),
+    this.duration = const Duration(milliseconds: 240),
   });
 
   @override
@@ -144,13 +141,15 @@ class AtomicNumberText extends StatelessWidget {
     if (target == null || target.isNaN || target.isInfinite) {
       return Text(placeholder, maxLines: 1, style: style);
     }
-    return TweenAnimationBuilder<double>(
-      tween: Tween<double>(end: target),
-      duration: duration,
-      curve: Curves.easeOutCubic,
-      builder: (context, animated, _) {
-        return Text(formatter(animated), maxLines: 1, style: style);
-      },
+    return RepaintBoundary(
+      child: TweenAnimationBuilder<double>(
+        tween: Tween<double>(end: target),
+        duration: duration,
+        curve: Curves.easeOutCubic,
+        builder: (context, animated, _) {
+          return Text(formatter(animated), maxLines: 1, style: style);
+        },
+      ),
     );
   }
 }
@@ -391,7 +390,7 @@ class _ElasticPressState extends State<ElasticPress> with TickerProviderStateMix
 }
 
 /// Borderless superellipse press surface combining FlClash `PressSurface` with
-/// OriginOS 7 Atomic Motion micro-press scale and thumb-origin radial light bloom.
+/// zero-shader GPU-composited OriginOS micro-press spring scale (`1.0 -> 0.985`).
 class FlPressSurface extends StatefulWidget {
   final Widget child;
   final VoidCallback? onTap;
@@ -419,44 +418,35 @@ class FlPressSurface extends StatefulWidget {
 }
 
 class _FlPressSurfaceState extends State<FlPressSurface>
-    with TickerProviderStateMixin {
+    with SingleTickerProviderStateMixin {
   static final _scaleSpring = SpringDescription.withDampingRatio(
     mass: 1.0,
-    stiffness: 420.0,
-    ratio: 0.72,
+    stiffness: 460.0,
+    ratio: 0.74,
   );
 
   late final SpringDriver _pressScale;
-  late final AnimationController _bloom;
-  Offset? _touchOrigin;
   bool _pressed = false;
 
   @override
   void initState() {
     super.initState();
     _pressScale = SpringDriver(this, 0.0);
-    _bloom = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 420),
-    );
   }
 
   @override
   void dispose() {
     _pressScale.dispose();
-    _bloom.dispose();
     super.dispose();
   }
 
-  void _handleDown(TapDownDetails details) {
-    _touchOrigin = details.localPosition;
+  void _handleDown(TapDownDetails _) {
     if (!_pressed) {
       setState(() => _pressed = true);
     }
     if (widget.atomicScale) {
       _pressScale.springTo(1.0, _scaleSpring);
     }
-    _bloom.forward(from: 0.0);
   }
 
   void _handleRelease() {
@@ -475,42 +465,26 @@ class _FlPressSurfaceState extends State<FlPressSurface>
     final baseFill = widget.fillColor ?? Colors.transparent;
     final interactive = widget.onTap != null || widget.onLongPress != null;
     final currentFill = _pressed
-        ? Color.alphaBlend(tint.withValues(alpha: 0.075), baseFill)
+        ? Color.alphaBlend(tint.withValues(alpha: 0.08), baseFill)
         : baseFill;
 
-    Widget content = AnimatedContainer(
-      duration: const Duration(milliseconds: 180),
-      curve: Curves.easeOut,
-      padding: widget.padding,
+    Widget content = DecoratedBox(
       decoration: ShapeDecoration(
         color: currentFill,
         shape: FlShape.all(widget.borderRadius),
       ),
-      child: widget.child,
+      child: Padding(
+        padding: widget.padding,
+        child: widget.child,
+      ),
     );
 
-    if (interactive) {
+    if (interactive && widget.atomicScale) {
       content = AnimatedBuilder(
-        animation: Listenable.merge([_pressScale, _bloom]),
+        animation: _pressScale,
         builder: (context, child) {
-          final scale = widget.atomicScale ? (1.0 - 0.014 * _pressScale.value) : 1.0;
-          final bloomActive = _touchOrigin != null && _bloom.isAnimating;
-          // Keep Transform.scale + CustomPaint unconditionally in tree so tapping
-          // never unmounts/remounts stateful descendants (e.g. FlSwitch / CookieBadge).
-          return Transform.scale(
-            scale: scale,
-            child: CustomPaint(
-              foregroundPainter: bloomActive
-                  ? _AtomicBloomPainter(
-                      origin: _touchOrigin!,
-                      progress: _bloom.value,
-                      color: tint,
-                      radius: widget.borderRadius,
-                    )
-                  : null,
-              child: child,
-            ),
-          );
+          final scale = 1.0 - 0.015 * _pressScale.value;
+          return Transform.scale(scale: scale, child: child);
         },
         child: content,
       );
@@ -526,56 +500,6 @@ class _FlPressSurfaceState extends State<FlPressSurface>
       child: content,
     );
   }
-}
-
-class _AtomicBloomPainter extends CustomPainter {
-  final Offset origin;
-  final double progress;
-  final Color color;
-  final double radius;
-
-  const _AtomicBloomPainter({
-    required this.origin,
-    required this.progress,
-    required this.color,
-    required this.radius,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (size.isEmpty || progress <= 0.0 || progress >= 1.0) return;
-    final eased = Curves.easeOutCubic.transform(progress);
-    final fade = (1.0 - progress) * (1.0 - progress);
-    final maxR = math.sqrt(size.width * size.width + size.height * size.height) * 0.72;
-    final r = math.max(12.0, maxR * (0.18 + 0.82 * eased));
-
-    canvas.save();
-    if (radius > 0) {
-      canvas.clipRSuperellipse(
-        RSuperellipse.fromRectAndRadius(Offset.zero & size, Radius.circular(radius)),
-      );
-    } else {
-      canvas.clipRect(Offset.zero & size);
-    }
-    final paint = Paint()
-      ..shader = RadialGradient(
-        colors: [
-          color.withValues(alpha: 0.12 * fade),
-          color.withValues(alpha: 0.04 * fade),
-          color.withValues(alpha: 0.0),
-        ],
-        stops: const [0.0, 0.55, 1.0],
-      ).createShader(Rect.fromCircle(center: origin, radius: r));
-    canvas.drawCircle(origin, r, paint);
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_AtomicBloomPainter old) =>
-      old.progress != progress ||
-      old.origin != origin ||
-      old.color != color ||
-      old.radius != radius;
 }
 
 /// FlClash M3-Expressive 6-sided scalloped cookie badge when active,

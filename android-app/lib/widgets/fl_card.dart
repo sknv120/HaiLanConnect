@@ -518,44 +518,51 @@ class FlProportionBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final track = FlSurfaceLevel.inset.colorOf(Theme.of(context).colorScheme);
     final total = segments.fold<double>(0.0, (sum, s) => sum + math.max(0.0, s.value));
+    // Quantize to whole percents (matching FlClash ProportionBar) so minor 0.05%
+    // metric jitter between polls never replays animations behind the bottom glass dock.
     final percents = [
       for (final s in segments)
-        total <= 0.0 ? 0.0 : (math.max(0.0, s.value) * 100.0 / total),
+        if (total <= 0.0 || s.value <= 0.0)
+          0.0
+        else
+          math.max(1.0, (s.value * 100.0 / total).roundToDouble()),
     ];
 
-    return ClipRSuperellipse(
-      borderRadius: BorderRadius.circular(FlCorner.full),
-      child: SizedBox(
-        height: height,
-        width: double.infinity,
-        child: percents.every((p) => p <= 0)
-            ? ColoredBox(color: track)
-            : Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (int i = 0; i < segments.length; i++) ...[
-                    if (i > 0)
-                      AnimatedContainer(
+    return RepaintBoundary(
+      child: ClipRSuperellipse(
+        borderRadius: BorderRadius.circular(FlCorner.full),
+        child: SizedBox(
+          height: height,
+          width: double.infinity,
+          child: percents.every((p) => p <= 0)
+              ? ColoredBox(color: track)
+              : Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (int i = 0; i < segments.length; i++) ...[
+                      if (i > 0)
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 240),
+                          curve: Curves.easeOutCubic,
+                          width: percents[i] > 0 && percents.take(i).any((p) => p > 0)
+                              ? gap
+                              : 0.0,
+                        ),
+                      TweenAnimationBuilder<double>(
+                        tween: Tween<double>(end: percents[i]),
                         duration: const Duration(milliseconds: 280),
                         curve: Curves.easeOutCubic,
-                        width: percents[i] > 0 && percents.take(i).any((p) => p > 0)
-                            ? gap
-                            : 0.0,
+                        builder: (_, pct, child) {
+                          final flex = (pct * 100).round();
+                          if (flex <= 0) return const SizedBox.shrink();
+                          return Expanded(flex: flex, child: child!);
+                        },
+                        child: ColoredBox(color: segments[i].color),
                       ),
-                    TweenAnimationBuilder<double>(
-                      tween: Tween<double>(end: percents[i]),
-                      duration: const Duration(milliseconds: 340),
-                      curve: Curves.easeOutCubic,
-                      builder: (_, pct, child) {
-                        final flex = (pct * 100).round();
-                        if (flex <= 0) return const SizedBox.shrink();
-                        return Expanded(flex: flex, child: child!);
-                      },
-                      child: ColoredBox(color: segments[i].color),
-                    ),
+                    ],
                   ],
-                ],
-              ),
+                ),
+        ),
       ),
     );
   }
@@ -821,9 +828,10 @@ class _AtomicSheetScaffoldState extends State<_AtomicSheetScaffold>
                 ),
               );
             },
-            child: Material(
-              type: MaterialType.transparency,
-              child: ConstrainedBox(
+            child: RepaintBoundary(
+              child: Material(
+                type: MaterialType.transparency,
+                child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 520),
                 child: Container(
                   margin: const EdgeInsets.fromLTRB(8, 0, 8, 8),
@@ -919,6 +927,7 @@ class _AtomicSheetScaffoldState extends State<_AtomicSheetScaffold>
                   ),
                 ),
               ),
+            ),
             ),
           ),
         ),

@@ -738,7 +738,7 @@ class ProfilesSettingsPage extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.all(16),
               child: Text(
-                'HaiLanConnect v1.3.0 · Liquid Glass & Atomic Motion\n配合 Paper 1.21.x 插件 HaiLanConnect 使用，实时监控 VPS CPU / 内存 / 负载热力图 / 运行时长与 TPS，并集成 Vault 经济、LuckPerms 权限组、玩家控制与流式控制台。',
+                'HaiLanConnect v1.3.1 · Liquid Glass & Atomic Motion\n配合 Paper 1.21.x 插件 HaiLanConnect 使用，实时监控 VPS CPU / 内存 / 负载热力图 / 运行时长与 TPS，并集成 Vault 经济、LuckPerms 权限组、玩家控制与流式控制台。',
                 style: FlText.footnote(context).copyWith(height: 1.55),
               ),
             ),

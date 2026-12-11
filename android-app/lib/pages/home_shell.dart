@@ -27,6 +27,7 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell>
     with SingleTickerProviderStateMixin {
+  static final Listenable _idleListenable = Listenable.merge(const []);
   static const _titles = ['仪表盘', '玩家与权限', '控制台', '配置'];
   static const _destinations = [
     FlDockDestination(
@@ -64,7 +65,7 @@ class _HomeShellState extends State<HomeShell>
     _mountedTabs = List<bool>.generate(_destinations.length, (i) => i == _tabIndex);
     _switchAnim = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 320),
+      duration: const Duration(milliseconds: 240),
       value: 1.0,
     );
   }
@@ -117,68 +118,89 @@ class _HomeShellState extends State<HomeShell>
       },
     );
 
-    // Only the live pages & status pill listen to controller ticks;
-    // the floating glass dock and refresh button stay completely untouched on log/metric frames!
-    final Widget crossFadeBody = ListenableBuilder(
-      listenable: ctrl,
+    // Build each tab's widget wrapper ONCE outside AnimatedBuilder(_switchAnim) so
+    // tab-switch frames hit Flutter's O(1) identical-widget fast path (zero page rebuilds
+    // during animation!), and gate ListenableBuilder to the active tab so hidden Offstage
+    // tabs never rebuild on 1.5s metric ticks or streaming console logs.
+    final tabWidgets = List<Widget>.generate(_destinations.length, (i) {
+      if (!_mountedTabs[i]) return const SizedBox.shrink();
+      final isActive = i == _tabIndex;
+      return RepaintBoundary(
+        child: ColoredBox(
+          color: pageBg,
+          child: ListenableBuilder(
+            listenable: isActive ? ctrl : _idleListenable,
+            builder: (context, _) {
+              return switch (i) {
+                0 => DashboardPage(controller: ctrl, onSwitchTab: _switchTab),
+                1 => PlayersPage(controller: ctrl),
+                2 => ConsolePage(controller: ctrl),
+                _ => ProfilesSettingsPage(controller: ctrl),
+              };
+            },
+          ),
+        ),
+      );
+    });
+
+    final Widget crossFadeBody = AnimatedBuilder(
+      animation: _switchAnim,
       builder: (context, _) {
-        final pages = [
-          DashboardPage(controller: ctrl, onSwitchTab: _switchTab),
-          PlayersPage(controller: ctrl),
-          ConsolePage(controller: ctrl),
-          ProfilesSettingsPage(controller: ctrl),
+        final raw = _switchAnim.value;
+        final springT = AtomicSpringCurve.snappy.transform(raw);
+        final fadeT = Curves.easeOutCubic.transform(raw);
+        final dir = (_tabIndex >= _prevIndex) ? 1.0 : -1.0;
+        final animating = _prevIndex != _tabIndex && _switchAnim.isAnimating;
+
+        // Paint leaving tab underneath, entering tab on top so only 1 Opacity layer is active.
+        final order = <int>[
+          for (int i = 0; i < _destinations.length; i++)
+            if (i != _tabIndex) i,
+          _tabIndex,
         ];
 
-        return AnimatedBuilder(
-          animation: _switchAnim,
-          builder: (context, _) {
-            final raw = _switchAnim.value;
-            final springT = AtomicSpringCurve.standard.transform(raw);
-            final fadeT = Curves.easeOutCubic.transform(raw);
-            final dir = (_tabIndex >= _prevIndex) ? 1.0 : -1.0;
-            final animating = _prevIndex != _tabIndex && _switchAnim.isAnimating;
-
-            return Stack(
-              fit: StackFit.expand,
-              children: List.generate(pages.length, (i) {
-                if (!_mountedTabs[i]) return const SizedBox.shrink();
-                final isCurrent = i == _tabIndex;
-                final isLeaving = i == _prevIndex && animating;
-                final visible = isCurrent || isLeaving;
-                final double opacity = isCurrent
-                    ? (animating ? fadeT : 1.0)
-                    : (isLeaving ? (1.0 - fadeT) : 0.0);
-
-                // OriginOS 7 directional spatial glide + subtle atomic depth zoom
-                final double dx = isCurrent
-                    ? (animating ? dir * 18.0 * (1.0 - springT) : 0.0)
-                    : (isLeaving ? -dir * 12.0 * fadeT : 0.0);
-                final double scale = isCurrent
-                    ? (animating ? 0.978 + 0.022 * springT : 1.0)
-                    : (isLeaving ? 1.0 - 0.016 * fadeT : 1.0);
-
-                return Offstage(
-                  offstage: !visible,
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            for (final i in order)
+              if (_mountedTabs[i])
+                Offstage(
+                  key: ValueKey<int>(i),
+                  offstage: !(i == _tabIndex || (i == _prevIndex && animating)),
                   child: IgnorePointer(
-                    ignoring: !isCurrent,
+                    ignoring: i != _tabIndex,
                     child: Opacity(
-                      opacity: visible ? opacity.clamp(0.0, 1.0) : 0.0,
+                      opacity: i == _tabIndex
+                          ? (animating ? fadeT.clamp(0.0, 1.0) : 1.0)
+                          : (i == _prevIndex && animating ? 1.0 : 0.0),
                       child: Transform(
                         alignment: Alignment.center,
-                        transform: Matrix4.identity()
-                          ..translateByDouble(dx, 0.0, 0.0, 1.0)
-                          ..scaleByDouble(scale, scale, 1.0, 1.0),
+                        transform: (!animating || (i != _tabIndex && i != _prevIndex))
+                            ? Matrix4.identity()
+                            : (Matrix4.identity()
+                              ..translateByDouble(
+                                i == _tabIndex
+                                    ? dir * 14.0 * (1.0 - springT)
+                                    : -dir * 10.0 * fadeT,
+                                0.0,
+                                0.0,
+                                1.0,
+                              )
+                              ..scaleByDouble(
+                                i == _tabIndex ? 0.986 + 0.014 * springT : 1.0,
+                                i == _tabIndex ? 0.986 + 0.014 * springT : 1.0,
+                                1.0,
+                                1.0,
+                              )),
                         child: TickerMode(
-                          enabled: isCurrent,
-                          child: pages[i],
+                          enabled: i == _tabIndex,
+                          child: tabWidgets[i],
                         ),
                       ),
                     ),
                   ),
-                );
-              }),
-            );
-          },
+                ),
+          ],
         );
       },
     );

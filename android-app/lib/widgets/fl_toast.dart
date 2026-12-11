@@ -403,41 +403,43 @@ class _AtomicToastLayerState extends State<_AtomicToastLayer>
               _dragY.animateWith(SpringSimulation(_snapBackSpring, _dragY.value, 0.0, 0.0));
             }
           },
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 400, minHeight: 46),
-            child: Material(
-              type: MaterialType.transparency,
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(10, 8, 16, 8),
-                decoration: ShapeDecoration(
-                  color: bg,
-                  shape: FlShape.full.copyWith(
-                    side: BorderSide(color: rimColor, width: 0.75),
+          child: RepaintBoundary(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 400, minHeight: 46),
+              child: Material(
+                type: MaterialType.transparency,
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(10, 8, 16, 8),
+                  decoration: ShapeDecoration(
+                    color: bg,
+                    shape: FlShape.full.copyWith(
+                      side: BorderSide(color: rimColor, width: 0.75),
+                    ),
+                    shadows: FlShadows.dock(context),
                   ),
-                  shadows: FlShadows.dock(context),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 28,
-                      height: 28,
-                      decoration: BoxDecoration(
-                        color: iconBg,
-                        shape: BoxShape.circle,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 28,
+                        height: 28,
+                        decoration: BoxDecoration(
+                          color: iconBg,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(entry.tone.icon, size: 17, color: iconColor),
                       ),
-                      child: Icon(entry.tone.icon, size: 17, color: iconColor),
-                    ),
-                    const SizedBox(width: 10),
-                    Flexible(
-                      child: Text(
-                        entry.text,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: FlText.footnote(context, emphasized: true, color: fg),
+                      const SizedBox(width: 10),
+                      Flexible(
+                        child: Text(
+                          entry.text,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: FlText.footnote(context, emphasized: true, color: fg),
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),

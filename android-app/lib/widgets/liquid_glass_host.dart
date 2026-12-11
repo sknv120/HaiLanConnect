@@ -3,6 +3,10 @@ part of 'liquid_glass.dart';
 const double _kAtlasStep = 32.0;
 const double _kMaxAtlasSide = 1536.0;
 const double _kPictureOverflow = 48.0;
+const int _kMaxBlurDivisor = 8;
+// Cap offscreen glass blur rasterization (`toImageSync`) to ~60Hz during rapid 120Hz
+// scrolling/animations so the foreground UI & spring physics stay locked at 120fps.
+const int _kMinCaptureIntervalUs = 15000;
 
 /// Single-pass offscreen backdrop atlas host that powers all descendant [LiquidGlassPane]s
 /// without `BackdropFilter`, eliminating Vulkan render-pass splits, texture reallocation churn,
@@ -111,9 +115,17 @@ class _RenderGlassHost extends RenderProxyBox {
   bool get alwaysNeedsCompositing => _enabled;
 
   void _releaseLayer() {
-    if (_layerHandle.layer != null) {
+    final existing = _layerHandle.layer;
+    if (existing != null) {
+      existing.onRequestCatchUp = null;
       _layerHandle.layer = null;
       _GlassHostLayer._pass++;
+    }
+  }
+
+  void _requestCatchUp() {
+    if (attached) {
+      markNeedsPaint();
     }
   }
 
@@ -135,7 +147,8 @@ class _RenderGlassHost extends RenderProxyBox {
       ..highQuality = _highQuality
       ..devicePixelRatio = _devicePixelRatio
       ..fallbackBackground = _fallbackBackground
-      ..bounds = offset & size;
+      ..bounds = offset & size
+      ..onRequestCatchUp = _requestCatchUp;
     context.pushLayer(layer, super.paint, offset);
   }
 }
@@ -542,11 +555,13 @@ class _CapturedEntry {
 class _BandRecord {
   final Rect rect;
   final double sigma;
+  final List<Object?> layoutKey;
   final List<Object?> key;
 
   const _BandRecord({
     required this.rect,
     required this.sigma,
+    required this.layoutKey,
     required this.key,
   });
 }
@@ -554,8 +569,13 @@ class _BandRecord {
 class _LevelAtlas {
   final ui.Image image;
   final List<_BandRecord> bands;
+  final int capturedAtUs;
 
-  const _LevelAtlas({required this.image, required this.bands});
+  const _LevelAtlas({
+    required this.image,
+    required this.bands,
+    required this.capturedAtUs,
+  });
 }
 
 class _GlassHostLayer extends ContainerLayer {
@@ -565,9 +585,12 @@ class _GlassHostLayer extends ContainerLayer {
   double devicePixelRatio = 2.0;
   Color fallbackBackground = const Color(0xFFF2F3F7);
   Rect bounds = Rect.zero;
+  VoidCallback? onRequestCatchUp;
 
   final List<_LevelAtlas> _atlases = [];
   Set<_GlassPaneLayer> _activePanes = {};
+  bool _catchUpScheduled = false;
+  bool _disposed = false;
 
   bool get _hasHostAbove {
     for (Layer? p = parent; p != null; p = p.parent) {
@@ -578,6 +601,8 @@ class _GlassHostLayer extends ContainerLayer {
 
   @override
   void dispose() {
+    _disposed = true;
+    onRequestCatchUp = null;
     for (final pane in _activePanes) {
       pane._dropCaptured();
     }
@@ -587,6 +612,17 @@ class _GlassHostLayer extends ContainerLayer {
     }
     _atlases.clear();
     super.dispose();
+  }
+
+  void _scheduleCatchUp() {
+    if (_catchUpScheduled || _disposed || onRequestCatchUp == null) return;
+    _catchUpScheduled = true;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      _catchUpScheduled = false;
+      if (!_disposed) {
+        onRequestCatchUp?.call();
+      }
+    });
   }
 
   @override
@@ -782,7 +818,7 @@ class _GlassHostLayer extends ContainerLayer {
     final longestPx = math.max(covered.width, covered.height) * devicePixelRatio;
     final int blurDivisor = style.blur <= 0.5
         ? 1
-        : (style.blur * stretch * devicePixelRatio / 2.2).floor().clamp(1, 6);
+        : (style.blur * stretch * devicePixelRatio / 2.0).floor().clamp(1, _kMaxBlurDivisor);
     final int sizeDivisor = math.max(1, (longestPx / _kMaxAtlasSide).ceil());
     final int divisor = math.max(blurDivisor, sizeDivisor);
 
@@ -859,17 +895,27 @@ class _GlassHostLayer extends ContainerLayer {
         maxW = math.max(maxW, entry.texels.width);
       }
       final bandRect = Rect.fromLTWH(0, yCursor, stepUp(maxW), stepUp(localY));
+      final layoutKey = <Object?>[sigma, bandRect.size];
       final key = <Object?>[sigma, bandRect.size, fallbackBackground];
 
       for (final entry in list) {
         final localPlace = entry.place.shift(-bandRect.topLeft);
+        layoutKey
+          ..add(localPlace)
+          ..add(entry.slot)
+          ..add(entry.texelsPerDp);
         key
           ..add(localPlace)
           ..add(entry.slot)
           ..addAll(entry.rootToHost.storage);
         _LayerReplayer(canvas: null, keySink: key, entry: entry).replay();
       }
-      bands.add(_BandRecord(rect: bandRect, sigma: sigma, key: key));
+      bands.add(_BandRecord(
+        rect: bandRect,
+        sigma: sigma,
+        layoutKey: layoutKey,
+        key: key,
+      ));
       bandMembers.add(list);
       yCursor = bandRect.bottom;
     }
@@ -881,20 +927,44 @@ class _GlassHostLayer extends ContainerLayer {
     final int atlasH = math.max(_kAtlasStep, yCursor).round().clamp(1, 4096);
 
     // Zero-cost fast path: reuse entire cached atlas when nothing behind any glass pane changed!
-    if (previous != null &&
+    final bool sameGeometry = previous != null &&
         previous.image.width == atlasW &&
         previous.image.height == atlasH &&
-        previous.bands.length == bands.length) {
+        previous.bands.length == bands.length &&
+        (() {
+          for (int i = 0; i < bands.length; i++) {
+            if (bands[i].rect != previous.bands[i].rect ||
+                !listEquals(bands[i].layoutKey, previous.bands[i].layoutKey)) {
+              return false;
+            }
+          }
+          return true;
+        })();
+
+    if (sameGeometry) {
       bool allSame = true;
       for (int i = 0; i < bands.length; i++) {
-        if (bands[i].rect != previous.bands[i].rect ||
-            !listEquals(bands[i].key, previous.bands[i].key)) {
+        if (!listEquals(bands[i].key, previous.bands[i].key)) {
           allSame = false;
           break;
         }
       }
       if (allSame) {
         return previous;
+      }
+
+      // 120Hz frame-pacing guard: reuse this level's blurred atlas only during active
+      // frame compositing when the exact same glass layout was captured < 15ms ago,
+      // and schedule a single catch-up frame on settle.
+      final scheduler = SchedulerBinding.instance;
+      if (scheduler.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+        final nowUs = scheduler.currentFrameTimeStamp.inMicroseconds;
+        if (previous.capturedAtUs >= 0 &&
+            nowUs > previous.capturedAtUs &&
+            (nowUs - previous.capturedAtUs) < _kMinCaptureIntervalUs) {
+          _scheduleCatchUp();
+          return previous;
+        }
       }
     }
 
@@ -979,7 +1049,14 @@ class _GlassHostLayer extends ContainerLayer {
     final atlasPicture = atlasRecorder.endRecording();
     final image = atlasPicture.toImageSync(atlasW, atlasH);
     atlasPicture.dispose();
-    return _LevelAtlas(image: image, bands: bands);
+    final scheduler = SchedulerBinding.instance;
+    return _LevelAtlas(
+      image: image,
+      bands: bands,
+      capturedAtUs: scheduler.schedulerPhase == SchedulerPhase.persistentCallbacks
+          ? scheduler.currentFrameTimeStamp.inMicroseconds
+          : -1,
+    );
   }
 }
 
