@@ -143,13 +143,37 @@ jobs:
           path: android-app/test/previews/*.png
           if-no-files-found: error
 
-      - name: Ensure Android Gradle Wrapper (Without Overwriting Committed Gradle Scripts)
-        working-directory: android-app/android
+      - name: Ensure Android Gradle Wrapper & Resilient Maven Mirror
         run: |
-          export FLUTTER_ROOT="$(dirname "$(dirname "$(which flutter)")")"
-          if [ ! -f gradlew ] || [ ! -f gradle/wrapper/gradle-wrapper.jar ]; then
-            gradle wrapper --gradle-version 9.5.0 --distribution-type all --no-daemon
-            chmod +x gradlew
+          mkdir -p "${HOME}/.gradle/init.d"
+          cat > "${HOME}/.gradle/init.d/maven-mirror.gradle" <<'EOF'
+          beforeSettings { settings ->
+              settings.pluginManagement {
+                  repositories {
+                      maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+                  }
+              }
+          }
+          allprojects {
+              buildscript {
+                  repositories {
+                      maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+                  }
+              }
+              repositories {
+                  maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+              }
+          }
+          EOF
+          if [ ! -f android-app/android/gradlew ] || [ ! -f android-app/android/gradle/wrapper/gradle-wrapper.jar ]; then
+            rm -rf /tmp/gw-bootstrap
+            mkdir -p /tmp/gw-bootstrap
+            (cd /tmp/gw-bootstrap && gradle wrapper --gradle-version 9.5.0 --distribution-type all --no-daemon)
+            cp /tmp/gw-bootstrap/gradlew android-app/android/gradlew
+            cp /tmp/gw-bootstrap/gradlew.bat android-app/android/gradlew.bat
+            mkdir -p android-app/android/gradle/wrapper
+            cp /tmp/gw-bootstrap/gradle/wrapper/gradle-wrapper.jar android-app/android/gradle/wrapper/gradle-wrapper.jar
+            chmod +x android-app/android/gradlew
           fi
 
       - name: Configure Android Release Signing

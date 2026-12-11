@@ -1,6 +1,7 @@
 package com.hailan.connect.service;
 
 import net.luckperms.api.LuckPerms;
+import net.luckperms.api.LuckPermsProvider;
 import net.luckperms.api.cacheddata.CachedDataManager;
 import net.luckperms.api.cacheddata.CachedMetaData;
 import net.luckperms.api.messaging.MessagingService;
@@ -9,10 +10,12 @@ import net.luckperms.api.model.group.Group;
 import net.luckperms.api.model.group.GroupManager;
 import net.luckperms.api.model.user.User;
 import net.luckperms.api.model.user.UserManager;
+import net.luckperms.api.node.NodeBuilderRegistry;
 import net.luckperms.api.node.types.InheritanceNode;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
 
 import java.util.List;
 import java.util.Optional;
@@ -93,9 +96,21 @@ class LuckPermsHookTest {
         when(userManager.loadUser(uuid, "Alex")).thenReturn(CompletableFuture.completedFuture(user));
         when(userManager.saveUser(user)).thenReturn(CompletableFuture.completedFuture(null));
 
-        hook.modifyUser(uuid, "Alex", "set_primary_group", "vip", true, 100, 0, false);
+        NodeBuilderRegistry registry = mock(NodeBuilderRegistry.class);
+        InheritanceNode.Builder builder = mock(InheritanceNode.Builder.class);
+        InheritanceNode builtNode = mock(InheritanceNode.class);
+        when(luckPerms.getNodeBuilderRegistry()).thenReturn(registry);
+        when(registry.forInheritance()).thenReturn(builder);
+        when(builder.group("vip")).thenReturn(builder);
+        when(builder.value(true)).thenReturn(builder);
+        when(builder.build()).thenReturn(builtNode);
 
-        verify(nodeMap).add(any(InheritanceNode.class));
+        try (MockedStatic<LuckPermsProvider> provider = mockStatic(LuckPermsProvider.class)) {
+            provider.when(LuckPermsProvider::get).thenReturn(luckPerms);
+            hook.modifyUser(uuid, "Alex", "set_primary_group", "vip", true, 100, 0, false);
+        }
+
+        verify(nodeMap).add(builtNode);
         verify(user).setPrimaryGroup("vip");
         verify(userManager).saveUser(user);
         verify(messagingService).pushUserUpdate(user);
