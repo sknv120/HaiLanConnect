@@ -1,6 +1,6 @@
-# HaiLanConnect — Paper 1.21 远程管理插件 & FlClash 液态玻璃 Android 客户端
+# HaiLanConnect — Paper 1.21 远程管理插件 & 液态玻璃 Android 客户端
 
-一套面向 Minecraft Java **Paper 1.21.x**（兼容 Purpur / Leaves）的远程运维方案，由服务端桥接插件 **HaiLanConnect** 与 **Flutter Material Design 3（FlClash Liquid Glass 液态玻璃视觉风格）Android App** 组成。
+一套面向 Minecraft Java **Paper 1.21.x**（兼容 Purpur / Leaves）的远程运维方案，由服务端桥接插件 **HaiLanConnect** 与 **Flutter Material Design 3（Liquid Glass 液态玻璃视觉风格）Android App** 组成。
 
 ## 功能亮点
 
@@ -14,7 +14,7 @@
 - **安全与单端口设计**：内嵌 Netty 单端口同时承载 HTTP REST API + WebSocket (`/ws`)，首次启动自动生成 32 位高强度随机认证密钥并仅写入 `plugins/HaiLanConnect/config.yml`（**绝对不会输出到控制台或聊天栏**，控制台流自动脱敏），支持 IP 白名单、防暴力破解限流与审计日志。
 
 ### 2. Android 客户端 (`android-app/`)
-- **FlClash 液态玻璃 & OriginOS 原子动效**：
+- **液态玻璃 & 动效**：
   - 自研单次离屏降采样图集引擎（`HaiLanGlassHost`）与严格槽位钳位 GLSL 折射着色器（`shaders/hailan_glass.frag`），零 `BackdropFilter` 渲染通道打断，高刷旗舰稳跑满帧。
   - 真实弹簧物理（`SpringSimulation`）驱动的原子空间页面切换、交错弹性卡片入场、平滑滚动数字、指尖按压光晕涟漪与悬浮弹簧底栏/浮层；顶部原子胶囊通知（`FlToast`）支持上滑关闭且绝不遮挡底部导航栏。
   - 无边框四阶浅灰/纸白与暗色阶梯表面、连续超椭圆圆角卡片、高斯平滑实时曲线与交互式 **负载热力图卡片**（支持「7日活跃」与「实时负载」双视图切换及点击查看时段详情）。
