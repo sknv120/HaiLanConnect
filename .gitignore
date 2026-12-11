@@ -23,6 +23,14 @@ android-app/android/app/debug/
 android-app/android/app/profile/
 android-app/android/app/release/
 
+# Signing & local secrets (NEVER commit!)
+.signing/
+*.jks
+*.p12
+*.keystore
+*.pem
+*.key
+
 # OS
 .DS_Store
 Thumbs.db
