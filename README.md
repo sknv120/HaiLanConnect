@@ -2,7 +2,7 @@
 
 # HaiLanConnect
 
-**Paper 1.21.x 远程运维桥接插件 & FlClash 液态玻璃 Android 客户端**
+**Paper 1.21.x 远程运维桥接插件 & 液态玻璃 Android 客户端**
 
 [![Build & Test](https://github.com/sknv120/HaiLanConnect/actions/workflows/build.yml/badge.svg)](https://github.com/sknv120/HaiLanConnect/actions/workflows/build.yml)
 [![Release](https://img.shields.io/github/v/release/sknv120/HaiLanConnect?color=007AFF&label=Release)](https://github.com/sknv120/HaiLanConnect/releases)
@@ -14,7 +14,7 @@
 
 ---
 
-一套面向 Minecraft Java **Paper 1.21.x**（兼容 Purpur / Leaves）的现代远程管理方案，由内置 TLS + RBAC 权限分级的 **Paper 桥接插件 (`plugin/`)** 与采用 **FlClash Liquid Glass 液态玻璃 + OriginOS 原子动效** 的 **Android 客户端 (`android-app/`)** 组成。
+一套面向 Minecraft Java **Paper 1.21.x**（兼容 Purpur / Leaves）的现代远程管理方案，由内置 TLS + RBAC 权限分级的 **Paper 桥接插件 (`plugin/`)** 与采用 **Material Design 3 液态玻璃视觉与物理弹簧动效** 的 **Android 客户端 (`android-app/`)** 组成。
 
 ## 界面预览
 
@@ -69,9 +69,9 @@
 - **LuckPerms v5 权限组管理**：查看 / 创建 / 删除权限组（保护 `default` 组与防循环继承）、权重与前后缀编辑、权限节点、玩家主组与永久 / 限时继承组管理，自动推送多服同步更新。
 - **玩家控制与流式控制台**：在线 / 离线玩家查询、踢出、永久 / 限时封禁、解封、游戏模式切换、回血饱食、传送、OP 管理、私信、全服公告，以及 Log4j2 实时控制台日志流与主线程安全指令执行。
 
-### 3. FlClash 液态玻璃 Android 客户端 (`android-app/`)
+### 3. 液态玻璃 Android 客户端 (`android-app/`)
 - **高刷满帧液态玻璃引擎**：自研单次离屏降采样图集引擎（`HaiLanGlassHost`）与严格槽位钳位 GLSL 折射着色器（`shaders/hailan_glass.frag`），零 `BackdropFilter` 打断渲染通道，配合 60Hz 背景捕获节流与 `RepaintBoundary` 隔离，120Hz 旗舰稳跑无卡顿。
-- **OriginOS 原子动效与顶部胶囊通知**：真实 `SpringSimulation` 物理弹簧驱动的页面切换、交错入场、滚动数字与顶部原子胶囊提示（`FlToast`），支持上滑关闭且绝不遮挡底部导航栏。
+- **物理弹簧动效与顶部胶囊通知**：真实 `SpringSimulation` 物理弹簧驱动的页面切换、交错入场、滚动数字与顶部胶囊提示（`FlToast`），支持上滑关闭且绝不遮挡底部导航栏。
 - **内置可交互演示模式（Demo Mode）**：无需先装服务端，打开 App 即可一键体验完整热力图、实时曲线、经济 / 权限编辑与控制台指令。
 
 ---
