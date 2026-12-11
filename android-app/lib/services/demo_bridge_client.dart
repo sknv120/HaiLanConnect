@@ -14,7 +14,7 @@ import 'api_client.dart';
 class DemoBridgeApiClient extends BridgeApiClient {
   static const ServerProfile demoProfile = ServerProfile(
     id: '__demo_paper_121__',
-    name: '海蓝生存服 · 演示节点',
+    name: '海蓝生存服',
     host: 'demo.hailan.mc',
     port: 25580,
     token: 'demo-preview-token',
@@ -542,7 +542,7 @@ class DemoBridgeApiClient extends BridgeApiClient {
     return OverviewData(
       timestampMs: nowMs,
       server: ServerMetricsInfo(
-        name: '海蓝生存服 · 演示节点',
+        name: '海蓝生存服',
         version: 'git-Paper-192 (MC: 1.21.4)',
         bukkitVersion: 'Paper 1.21.4',
         motd: '海蓝原版生存 · 液态玻璃远程运维',

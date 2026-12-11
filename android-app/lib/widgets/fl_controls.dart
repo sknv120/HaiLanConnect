@@ -562,7 +562,7 @@ class FlFloatingHeader extends StatelessWidget {
   });
 
   static const double barHeight = 60.0;
-  static const double overhang = 18.0;
+  static const double overhang = 28.0;
 
   static double topClearance(BuildContext context) =>
       MediaQuery.paddingOf(context).top + barHeight + 6.0;
@@ -573,20 +573,22 @@ class FlFloatingHeader extends StatelessWidget {
     final pageBg = FlSurfaceLevel.page.colorOf(Theme.of(context).colorScheme);
     final totalFadeHeight = safeTop + barHeight + overhang;
 
-    // Solid 0.92 backing across the status bar safeTop, followed by an 8-step
-    // Curves.easeInOut mist scrim across barHeight + overhang (matching FlClash FloatingHeader).
-    final safeFrac =
-        totalFadeHeight > 0 ? (safeTop / totalFadeHeight).clamp(0.0, 0.85) : 0.0;
+    // Hold a crisp 0.96 mist backing across status bar + upper title centerline so
+    // scrolling cards never clash with the bold header title, then ease smoothly out
+    // over 8 Curves.easeInOut steps across the lower overhang (matching FlClash FloatingHeader).
+    final solidFrac = totalFadeHeight > 0
+        ? ((safeTop + barHeight * 0.56) / totalFadeHeight).clamp(0.0, 0.84)
+        : 0.0;
     const steps = 8;
     final stops = <double>[
-      if (safeFrac > 0.001) 0.0,
-      for (int i = 0; i <= steps; i++) safeFrac + (1.0 - safeFrac) * (i / steps),
+      if (solidFrac > 0.001) 0.0,
+      for (int i = 0; i <= steps; i++) solidFrac + (1.0 - solidFrac) * (i / steps),
     ];
     final colors = <Color>[
-      if (safeFrac > 0.001) pageBg.withValues(alpha: 0.92),
+      if (solidFrac > 0.001) pageBg.withValues(alpha: 0.96),
       for (int i = 0; i <= steps; i++)
         pageBg.withValues(
-          alpha: (0.92 * (1.0 - Curves.easeInOut.transform(i / steps))).clamp(0.0, 1.0),
+          alpha: (0.96 * (1.0 - Curves.easeInOut.transform(i / steps))).clamp(0.0, 1.0),
         ),
     ];
 

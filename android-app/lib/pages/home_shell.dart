@@ -278,7 +278,32 @@ class _HomeShellState extends State<HomeShell>
                   ),
                 ),
 
-                // 3. Floating Liquid Glass Pill Dock (glides away cleanly while keyboard is visible)
+                // 3. Soft bottom edge mist scrim behind the floating dock's safe-area gap
+                if (!keyboardOpen)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    height: MediaQuery.paddingOf(context).bottom + 54,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              pageBg.withValues(alpha: 0.0),
+                              pageBg.withValues(alpha: 0.45),
+                              pageBg.withValues(alpha: 0.86),
+                            ],
+                            stops: const [0.0, 0.55, 1.0],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+
+                // 4. Floating Liquid Glass Pill Dock (glides away cleanly while keyboard is visible)
                 Positioned(
                   left: 0,
                   right: 0,

@@ -158,7 +158,7 @@ class _ServerHeatmapCardState extends State<ServerHeatmapCard> {
         sumCpu += p.cpu;
       }
       final avgCpu = sumCpu / valid.length;
-      return '近 ${valid.length} 次采样 · 峰值 CPU ${peakCpu.toStringAsFixed(1)}% · 均值 ${avgCpu.toStringAsFixed(1)}%';
+      return '近 ${valid.length} 点 · 峰值 ${peakCpu.toStringAsFixed(1)}% · 均值 ${avgCpu.toStringAsFixed(1)}%';
     }
   }
 

@@ -27,14 +27,16 @@ public final class ConsoleService {
 
     private final JavaPlugin plugin;
     private final int maxHistory;
+    private final String secretToken;
     private final Deque<ConsoleEntry> history = new ArrayDeque<>();
     private final AtomicLong sequence = new AtomicLong(0L);
     private volatile Consumer<ConsoleEntry> liveListener;
     private AbstractAppender appender;
 
-    public ConsoleService(JavaPlugin plugin, int maxHistory) {
+    public ConsoleService(JavaPlugin plugin, int maxHistory, String secretToken) {
         this.plugin = plugin;
         this.maxHistory = Math.max(50, maxHistory);
+        this.secretToken = (secretToken != null && secretToken.length() >= 4) ? secretToken : null;
     }
 
     public void setLiveListener(Consumer<ConsoleEntry> liveListener) {
@@ -61,7 +63,7 @@ public final class ConsoleService {
                 if (rawMsg == null) {
                     return;
                 }
-                String cleaned = stripFormatting(rawMsg);
+                String cleaned = redactSecrets(stripFormatting(rawMsg));
                 String loggerName = event.getLoggerName();
                 if (loggerName == null || loggerName.isBlank()) {
                     loggerName = "Server";
@@ -147,7 +149,7 @@ public final class ConsoleService {
         final String finalCommand = command;
         Boolean dispatched = Bukkit.getScheduler().callSyncMethod(plugin, () -> {
             if (auditLog) {
-                plugin.getLogger().info("[App Console] 执行指令: /" + finalCommand);
+                plugin.getLogger().info("[App Console] 执行指令: /" + redactSecrets(finalCommand));
             }
             return Bukkit.dispatchCommand(Bukkit.getConsoleSender(), finalCommand);
         }).get(10, TimeUnit.SECONDS);
@@ -158,6 +160,13 @@ public final class ConsoleService {
     private static String stripFormatting(String input) {
         String noAnsi = ANSI_PATTERN.matcher(input).replaceAll("");
         return MC_COLOR_PATTERN.matcher(noAnsi).replaceAll("");
+    }
+
+    private String redactSecrets(String input) {
+        if (input == null || secretToken == null) {
+            return input;
+        }
+        return input.contains(secretToken) ? input.replace(secretToken, "***[REDACTED]***") : input;
     }
 
     public record ConsoleEntry(

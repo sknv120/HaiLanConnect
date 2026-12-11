@@ -11,7 +11,7 @@
 - **LuckPerms 权限组管理**：完整对接 **LuckPerms v5 API**，支持查看/创建/删除权限组、修改权重与前后缀、管理组继承与权限节点、切换玩家主组、添加/移除永久或限时权限组。
 - **玩家管理**：在线玩家实时卡片与离线玩家查询，支持踢出、永久/限时封禁、解封、游戏模式切换、回血饱食、传送、OP 管理、私信与全服公告。
 - **实时控制台**：挂接 Log4j2 实时流式推送日志，保留历史环形缓冲，支持远程在主线程安全执行控制台指令。
-- **安全与单端口设计**：内嵌 Netty 单端口同时承载 HTTP REST API + WebSocket (`/ws`)，首次启动自动生成 32 位随机 Token，支持 IP 白名单、审计日志与 `/hailan uri` 一键导入链接。
+- **安全与单端口设计**：内嵌 Netty 单端口同时承载 HTTP REST API + WebSocket (`/ws`)，首次启动自动生成 32 位高强度随机认证密钥并仅写入 `plugins/HaiLanConnect/config.yml`（**绝对不会输出到控制台或聊天栏**，控制台流自动脱敏），支持 IP 白名单与审计日志。
 
 ### 2. Android 客户端 (`android-app/`)
 - **FlClash 液态玻璃（Liquid Glass）视觉与物理动效**：
@@ -19,7 +19,7 @@
   - 悬浮雾化顶栏、可拖拽/甩动且带水滴放大镜折射的液态玻璃底部导航胶囊、弹性按压缩放与弹簧物理分段开关。
   - 无边框四阶浅灰/纸白与暗色阶梯表面、连续超椭圆圆角卡片、高斯平滑实时曲线与交互式 **负载热力图卡片**（支持「7日活跃」与「实时负载」双视图切换及点击查看时段详情）。
 - **内置可交互演示模式（Demo Mode）**：无需先部署服务端即可在首页或配置页一键体验完整的实时曲线、热力图、经济/权限编辑与控制台指令响应。
-- **多服务器节点管理**：支持复制/粘贴 `hailan://connect?...`（同时向后兼容 `lianjie://connect?...`）链接一键导入多台服务器。
+- **极简多服务器连接**：仅需填写 **服务器地址 + 端口号 + 认证密钥 (Token)** 即可一键连接并管理多台 Paper 服务器。
 
 ---
 
@@ -38,25 +38,23 @@ HaiLanConnect/
 ## 在 GitHub 上一键编译
 
 推送代码到 `main` 分支后，GitHub Actions 工作流 `Build HaiLanConnect (Paper Plugin & Android APK)` 会自动构建并上传以下产物（**Artifacts**）：
-1. `HaiLanConnect-Paper-1.21-JAR` -> `HaiLanConnect-1.2.0.jar`
+1. `HaiLanConnect-Paper-1.21-JAR` -> `HaiLanConnect-1.2.1.jar`
 2. `HaiLanConnect-Android-APK` -> `HaiLanConnect-Android-release.apk`
-3. `HaiLanConnect-Connected-Previews` -> 6 张真机比例连接效果图 PNG
+3. `HaiLanConnect-Connected-Previews` -> 多视角真机比例连接效果图 PNG
 
-> 推送版本标签（如 `git tag v1.2.0 && git push origin v1.2.0`）还会自动创建 GitHub Release 并附带插件 JAR 与 Android APK。
+> 推送版本标签（如 `git tag v1.2.1 && git push origin v1.2.1`）还会自动创建 GitHub Release 并附带插件 JAR 与 Android APK。
 
 ---
 
 ## 服务端部署与配对步骤
 
-1. 将编译好的 `HaiLanConnect-1.2.0.jar` 放入 Paper 1.21.x 服务端的 `plugins/` 目录。
+1. 将编译好的 `HaiLanConnect-1.2.1.jar` 放入 Paper 1.21.x 服务端的 `plugins/` 目录。
 2. 如需使用经济与权限组管理，请确保服务端已安装 **Vault + 任意经济插件（如 EssentialsX / XConomy / CMI）** 以及 **LuckPerms**。
-3. 启动服务端，插件会自动生成 `plugins/HaiLanConnect/config.yml` 及 32 位高强度随机 Token。
+3. 启动服务端，插件会自动生成 `plugins/HaiLanConnect/config.yml` 并写入 32 位高强度随机认证密钥（`security.token`）。
 4. 在 VPS 防火墙 / 安全组放行配置中的桥接端口（默认 TCP `25580`，生产环境推荐配合 Nginx/Caddy 反代并开启 WSS/HTTPS）。
-5. 可在 `config.yml` 中填写 `server.public-host` 为你的 VPS 公网 IP 或域名后执行 `/hailan reload`。
-6. 在控制台输入 `/hailan uri`，复制生成的 `hailan://connect?...` 链接，在 Android App 的 **配置 -> 导入** 中粘贴即可自动连接！
+5. **安全提示**：认证密钥**绝对不会**打印到控制台或游戏聊天栏，请直接打开 `plugins/HaiLanConnect/config.yml` 查看或自定义修改（修改后执行 `/hailan reload` 生效）。
+6. 打开 Android App，点击 **添加服务器**，填入 **地址、端口号、认证密钥 (Token)** 即可连接！
 
 ### 常用服务端指令（权限 `hailanconnect.admin`，默认 OP；兼容别名 `/hlc`、`/hailanconnect`、`/lianjie`）
 - `/hailan status` — 查看监听端口、已连接 App 数、Vault & LuckPerms 联动状态
-- `/hailan token` — 查看当前安全访问 Token
-- `/hailan uri` — 生成 App 一键导入链接
 - `/hailan reload` — 重载配置并平滑重启桥接服务

@@ -336,9 +336,12 @@ class CookieBadge extends StatelessWidget {
       duration: const Duration(milliseconds: 260),
       switchInCurve: Curves.easeOutBack,
       switchOutCurve: Curves.easeIn,
-      transitionBuilder: (child, anim) => ScaleTransition(
-        scale: Tween<double>(begin: 0.82, end: 1.0).animate(anim),
-        child: FadeTransition(opacity: anim, child: child),
+      transitionBuilder: (child, anim) => RotationTransition(
+        turns: Tween<double>(begin: -0.05, end: 0.0).animate(anim),
+        child: ScaleTransition(
+          scale: Tween<double>(begin: 0.80, end: 1.0).animate(anim),
+          child: FadeTransition(opacity: anim, child: child),
+        ),
       ),
       child: active
           ? CustomPaint(

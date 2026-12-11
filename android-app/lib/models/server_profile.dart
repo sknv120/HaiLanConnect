@@ -22,23 +22,72 @@ class ServerProfile {
         host: host,
         port: port,
         path: '/ws',
-        queryParameters: {'token': token},
       );
 
   String get endpointLabel => '$host:$port';
 
-  String toShareUri() {
-    return Uri(
-      scheme: 'hailan',
-      host: 'connect',
-      queryParameters: {
-        'host': host,
-        'port': port.toString(),
-        'token': token,
-        'name': name,
-        if (useTls) 'tls': 'true',
-      },
-    ).toString();
+  /// Parses flexible host input (e.g. `1.2.3.4`, `mc.example.com`,
+  /// `https://mc.example.com`, `1.2.3.4:25580`) into normalized `(host, port, useTls)`.
+  static ({String host, int port, bool useTls}) parseEndpoint(
+    String rawHost,
+    String rawPort, {
+    bool fallbackTls = false,
+  }) {
+    var text = rawHost.trim();
+    var useTls = fallbackTls;
+    final rawPortTrim = rawPort.trim();
+    int? parsedPort = int.tryParse(rawPortTrim);
+    final isDefaultPort = rawPortTrim.isEmpty || rawPortTrim == '25580';
+
+    final lower = text.toLowerCase();
+    if (lower.startsWith('https://')) {
+      useTls = true;
+      text = text.substring(8);
+    } else if (lower.startsWith('http://')) {
+      useTls = false;
+      text = text.substring(7);
+    } else if (lower.startsWith('wss://')) {
+      useTls = true;
+      text = text.substring(6);
+    } else if (lower.startsWith('ws://')) {
+      useTls = false;
+      text = text.substring(5);
+    }
+
+    // Strip any trailing path
+    final slash = text.indexOf('/');
+    if (slash >= 0) {
+      text = text.substring(0, slash);
+    }
+
+    // Extract inline `:port` when not an IPv6 bracketed literal
+    if (text.startsWith('[')) {
+      final close = text.indexOf(']');
+      if (close > 0) {
+        final after = text.substring(close + 1);
+        text = text.substring(1, close);
+        if (after.startsWith(':')) {
+          final inlinePort = int.tryParse(after.substring(1));
+          if (inlinePort != null && inlinePort >= 1 && inlinePort <= 65535 && isDefaultPort) {
+            parsedPort = inlinePort;
+          }
+        }
+      }
+    } else {
+      final colon = text.lastIndexOf(':');
+      if (colon > 0 && text.indexOf(':') == colon) {
+        final maybePort = int.tryParse(text.substring(colon + 1));
+        if (maybePort != null && maybePort >= 1 && maybePort <= 65535) {
+          if (isDefaultPort) {
+            parsedPort = maybePort;
+          }
+          text = text.substring(0, colon);
+        }
+      }
+    }
+
+    final finalPort = (parsedPort ?? 25580).clamp(1, 65535);
+    return (host: text.trim(), port: finalPort, useTls: useTls);
   }
 
   ServerProfile copyWith({
@@ -79,31 +128,5 @@ class ServerProfile {
       token: (json['token'] ?? '').toString(),
       useTls: json['useTls'] == true,
     );
-  }
-
-  static ServerProfile? tryParseUri(String raw) {
-    final trimmed = raw.trim();
-    if (trimmed.isEmpty) return null;
-    try {
-      final uri = Uri.parse(trimmed);
-      final scheme = uri.scheme.toLowerCase();
-      if (scheme != 'hailan' && scheme != 'lianjie') return null;
-      final host = (uri.queryParameters['host'] ?? '').trim();
-      final token = (uri.queryParameters['token'] ?? '').trim();
-      final port = int.tryParse(uri.queryParameters['port'] ?? '25580') ?? 25580;
-      final name = (uri.queryParameters['name'] ?? '').trim();
-      final tlsRaw = (uri.queryParameters['tls'] ?? 'false').toLowerCase();
-      if (host.isEmpty || token.isEmpty) return null;
-      return ServerProfile(
-        id: 'srv_${DateTime.now().millisecondsSinceEpoch}',
-        name: name.isEmpty ? host : name,
-        host: host,
-        port: port.clamp(1, 65535),
-        token: token,
-        useTls: tlsRaw == 'true' || tlsRaw == '1',
-      );
-    } catch (_) {
-      return null;
-    }
   }
 }

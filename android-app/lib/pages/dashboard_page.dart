@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../models/system_metrics.dart';
@@ -9,6 +10,7 @@ import '../widgets/fl_controls.dart';
 import '../widgets/fl_navigation_dock.dart';
 import '../widgets/metric_line_chart.dart';
 import '../widgets/server_heatmap_card.dart';
+import 'profiles_settings_page.dart';
 
 class DashboardPage extends StatelessWidget {
   final BridgeController controller;
@@ -52,7 +54,7 @@ class DashboardPage extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '将 HaiLanConnect 插件放入 Paper 1.21.x 服务端的 plugins 目录启动后，在控制台输入 /hailan uri 获取一键导入链接，然后在“配置”页添加节点即可实时监控与管理。',
+                    '将 HaiLanConnect 插件放入 Paper 1.21.x 服务端的 plugins 目录启动后，直接填写服务器地址、端口号与 plugins/HaiLanConnect/config.yml 中的认证密钥即可连接。',
                     style: FlText.subheadline(context, color: scheme.onSurfaceVariant)
                         .copyWith(height: 1.55),
                   ),
@@ -62,7 +64,10 @@ class DashboardPage extends StatelessWidget {
                     runSpacing: 10,
                     children: [
                       ElasticPress(
-                        onTap: () => controller.enterDemoMode(),
+                        onTap: () => showServerConnectSheet(
+                          context,
+                          controller: controller,
+                        ),
                         child: Container(
                           height: 44,
                           padding: const EdgeInsets.symmetric(horizontal: 18),
@@ -73,11 +78,10 @@ class DashboardPage extends StatelessWidget {
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(Icons.play_circle_outline_rounded,
-                                  size: 19, color: scheme.onPrimary),
-                              const SizedBox(width: 8),
+                              Icon(Icons.bolt_rounded, size: 19, color: scheme.onPrimary),
+                              const SizedBox(width: 7),
                               Text(
-                                '体验演示模式',
+                                '连接服务器',
                                 style: TextStyle(
                                   fontSize: 14,
                                   fontWeight: FontWeight.w700,
@@ -89,7 +93,7 @@ class DashboardPage extends StatelessWidget {
                         ),
                       ),
                       ElasticPress(
-                        onTap: () => onSwitchTab(3),
+                        onTap: () => controller.enterDemoMode(),
                         child: Container(
                           height: 44,
                           padding: const EdgeInsets.symmetric(horizontal: 18),
@@ -100,10 +104,11 @@ class DashboardPage extends StatelessWidget {
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(Icons.add_link_rounded, size: 19, color: scheme.onSurface),
-                              const SizedBox(width: 8),
+                              Icon(Icons.play_circle_outline_rounded,
+                                  size: 19, color: scheme.onSurface),
+                              const SizedBox(width: 7),
                               Text(
-                                '配置服务器节点',
+                                '体验演示模式',
                                 style: FlText.subheadline(
                                   context,
                                   emphasized: true,
@@ -232,29 +237,14 @@ class DashboardPage extends StatelessWidget {
                     ],
                   ),
                   if (overview != null) ...[
-                    const SizedBox(height: 12),
-                    _AnimatedMetricBar(
-                      label: '物理内存已用',
-                      trailing:
-                          '${formatBytes(overview.vps.usedMemoryBytes)} / ${formatBytes(overview.vps.totalMemoryBytes)}',
-                      ratio: (overview.vps.memoryUsagePercent / 100.0).clamp(0.0, 1.0),
-                      color: scheme.primary,
+                    const SizedBox(height: 14),
+                    _MemoryProportionSummary(
+                      jvmUsedBytes: overview.jvm.heapUsedBytes,
+                      vpsUsedBytes: overview.vps.usedMemoryBytes,
+                      vpsTotalBytes: overview.vps.totalMemoryBytes,
+                      swapUsedBytes: overview.vps.swapUsedBytes,
+                      swapTotalBytes: overview.vps.swapTotalBytes,
                     ),
-                    const SizedBox(height: 10),
-                    _AnimatedMetricBar(
-                      label: 'JVM 堆占用',
-                      trailing:
-                          '${formatBytes(overview.jvm.heapUsedBytes)} / ${formatBytes(overview.jvm.heapMaxBytes)}',
-                      ratio: (overview.jvm.heapUsagePercent / 100.0).clamp(0.0, 1.0),
-                      color: status.series2,
-                    ),
-                    if (overview.vps.swapTotalBytes > 0) ...[
-                      const SizedBox(height: 8),
-                      Text(
-                        'Swap 交换区: ${formatBytes(overview.vps.swapUsedBytes)} / ${formatBytes(overview.vps.swapTotalBytes)}',
-                        style: FlText.caption(context),
-                      ),
-                    ],
                   ],
                 ],
               ),
@@ -436,64 +426,77 @@ class DashboardPage extends StatelessWidget {
 
   Widget _buildHeroCard(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final status = context.flStatus;
     final profile = controller.activeProfile;
     final overview = controller.overview;
 
-    final (String label, FlPillTone tone, bool pulse) =
-        switch (controller.connectionState) {
-      BridgeConnectionState.connected => (
-          controller.isDemoMode
-              ? '演示 · ${controller.wsLatencyMs ?? 21}ms'
-              : (controller.wsLatencyMs != null ? '已连接 · ${controller.wsLatencyMs}ms' : '已连接'),
-          controller.isDemoMode ? FlPillTone.primary : FlPillTone.ok,
-          true,
-        ),
-      BridgeConnectionState.connecting => ('连接中', FlPillTone.primary, true),
-      BridgeConnectionState.reconnecting => ('重连中', FlPillTone.warn, true),
-      BridgeConnectionState.error => ('连接异常', FlPillTone.error, false),
-      BridgeConnectionState.disconnected => ('未连接', FlPillTone.idle, false),
+    final Color? dotColor = switch (controller.connectionState) {
+      BridgeConnectionState.connected =>
+        controller.isDemoMode ? scheme.primary : status.ok,
+      BridgeConnectionState.connecting => scheme.primary,
+      BridgeConnectionState.reconnecting => status.warn,
+      BridgeConnectionState.error => scheme.error,
+      BridgeConnectionState.disconnected => null,
+    };
+
+    final String statusSuffix = switch (controller.connectionState) {
+      BridgeConnectionState.connected => controller.isDemoMode
+          ? '演示模式'
+          : (controller.wsLatencyMs != null ? '已连接 · ${controller.wsLatencyMs}ms' : '已连接'),
+      BridgeConnectionState.connecting => '正在连接...',
+      BridgeConnectionState.reconnecting => '重连中...',
+      BridgeConnectionState.error => controller.lastError ?? '连接异常',
+      BridgeConnectionState.disconnected => '未连接',
     };
 
     return FlDashboardCard(
-      onTap: () => onSwitchTab(3),
+      onTap: () {
+        if (profile == null) {
+          showServerConnectSheet(context, controller: controller);
+        } else {
+          onSwitchTab(3);
+        }
+      },
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
       child: Row(
         children: [
-          CookieBadge(
-            active: controller.isConnected,
-            icon: Icons.view_in_ar_rounded,
+          FlNotchedBadge(
             size: 46,
+            radius: 15,
+            backgroundColor: controller.isConnected
+                ? scheme.primaryContainer
+                : FlSurfaceLevel.block.colorOf(scheme),
+            statusDotColor: dotColor,
+            child: Icon(
+              Icons.view_in_ar_rounded,
+              size: 23,
+              color: controller.isConnected
+                  ? scheme.onPrimaryContainer
+                  : scheme.onSurfaceVariant,
+            ),
           ),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        profile != null
-                            ? (overview?.server.name.isNotEmpty == true
-                                ? overview!.server.name
-                                : profile.name)
-                            : '未选择服务器',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: FlText.title2(context),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    FlStatusPill(label: label, tone: tone, pulsingDot: pulse),
-                  ],
+                Text(
+                  profile != null
+                      ? (overview?.server.name.isNotEmpty == true
+                          ? overview!.server.name
+                          : profile.name)
+                      : '连接你的 Paper 服务器',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: FlText.title2(context),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 3),
                 Text(
                   profile != null
                       ? (overview != null
                           ? '${profile.endpointLabel} · ${overview.server.bukkitVersion}'
-                          : (controller.lastError ?? profile.endpointLabel))
-                      : '点击前往配置 Paper 节点',
+                          : '${profile.endpointLabel} · $statusSuffix')
+                      : '填写地址、端口与 config.yml 认证密钥',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: FlText.footnote(context),
@@ -749,60 +752,91 @@ class _CompactBentoBlock extends StatelessWidget {
   }
 }
 
-class _AnimatedMetricBar extends StatelessWidget {
-  final String label;
-  final String trailing;
-  final double ratio;
-  final Color color;
+/// FlClash `MemoryInfo`-style segmented proportion bar + color-dot breakdown legend.
+class _MemoryProportionSummary extends StatelessWidget {
+  final int jvmUsedBytes;
+  final int vpsUsedBytes;
+  final int vpsTotalBytes;
+  final int swapUsedBytes;
+  final int swapTotalBytes;
 
-  const _AnimatedMetricBar({
-    required this.label,
-    required this.trailing,
-    required this.ratio,
-    required this.color,
+  const _MemoryProportionSummary({
+    required this.jvmUsedBytes,
+    required this.vpsUsedBytes,
+    required this.vpsTotalBytes,
+    required this.swapUsedBytes,
+    required this.swapTotalBytes,
   });
 
   @override
   Widget build(BuildContext context) {
-    final trackColor = FlSurfaceLevel.inset.colorOf(Theme.of(context).colorScheme);
+    final scheme = Theme.of(context).colorScheme;
+    final status = context.flStatus;
+    final total = math.max(1, vpsTotalBytes);
+    final jvmClamped = jvmUsedBytes.clamp(0, total);
+    final otherUsed = math.max(0, vpsUsedBytes.clamp(0, total) - jvmClamped);
+    final freeBytes = math.max(0, total - jvmClamped - otherUsed);
+    final freeColor = FlSurfaceLevel.inset.colorOf(scheme);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Text(label, style: FlText.caption(context, emphasized: true)),
-            const Spacer(),
-            Text(trailing, style: FlText.caption(context)),
+        FlProportionBar(
+          segments: [
+            (value: jvmClamped.toDouble(), color: scheme.primary),
+            (value: otherUsed.toDouble(), color: status.series2),
+            (value: freeBytes.toDouble(), color: freeColor),
           ],
         ),
-        const SizedBox(height: 6),
-        ClipRSuperellipse(
-          borderRadius: BorderRadius.circular(FlCorner.full),
-          child: SizedBox(
-            height: 7,
-            width: double.infinity,
-            child: ColoredBox(
-              color: trackColor,
-              child: TweenAnimationBuilder<double>(
-                tween: Tween<double>(end: ratio.clamp(0.0, 1.0)),
-                duration: const Duration(milliseconds: 380),
-                curve: Curves.easeOutCubic,
-                builder: (context, value, _) {
-                  return FractionallySizedBox(
-                    alignment: Alignment.centerLeft,
-                    widthFactor: value,
-                    child: DecoratedBox(
-                      decoration: ShapeDecoration(
-                        color: color,
-                        shape: FlShape.full,
-                      ),
-                    ),
-                  );
-                },
-              ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 14,
+          runSpacing: 6,
+          children: [
+            _LegendDot(
+              color: scheme.primary,
+              label: 'JVM 堆 ${formatBytes(jvmUsedBytes)}',
             ),
-          ),
+            _LegendDot(
+              color: status.series2,
+              label: '系统其他 ${formatBytes(otherUsed)}',
+            ),
+            _LegendDot(
+              color: freeColor,
+              label: '空闲 ${formatBytes(freeBytes)}',
+            ),
+          ],
         ),
+        if (swapTotalBytes > 0) ...[
+          const SizedBox(height: 8),
+          Text(
+            'Swap 交换区: ${formatBytes(swapUsedBytes)} / ${formatBytes(swapTotalBytes)}',
+            style: FlText.caption(context),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _LegendDot extends StatelessWidget {
+  final Color color;
+  final String label;
+
+  const _LegendDot({required this.color, required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 7,
+          height: 7,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 5),
+        Text(label, style: FlText.caption(context)),
       ],
     );
   }

@@ -498,3 +498,260 @@ class _CardShadowPainter extends CustomPainter {
       old.opaque != opaque ||
       old.textDirection != textDirection;
 }
+
+/// FlClash `ProportionBar`: multi-segment superellipse pill bar where each
+/// share sits cleanly separated by a crisp 2dp gap on the tonal inset track.
+class FlProportionBar extends StatelessWidget {
+  final List<({double value, Color color})> segments;
+  final double height;
+  final double gap;
+
+  const FlProportionBar({
+    super.key,
+    required this.segments,
+    this.height = 8.0,
+    this.gap = 2.0,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final track = FlSurfaceLevel.inset.colorOf(Theme.of(context).colorScheme);
+    final total = segments.fold<double>(0.0, (sum, s) => sum + math.max(0.0, s.value));
+    final percents = [
+      for (final s in segments)
+        total <= 0.0 ? 0.0 : (math.max(0.0, s.value) * 100.0 / total),
+    ];
+
+    return ClipRSuperellipse(
+      borderRadius: BorderRadius.circular(FlCorner.full),
+      child: SizedBox(
+        height: height,
+        width: double.infinity,
+        child: percents.every((p) => p <= 0)
+            ? ColoredBox(color: track)
+            : Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (int i = 0; i < segments.length; i++) ...[
+                    if (i > 0)
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 280),
+                        curve: Curves.easeOutCubic,
+                        width: percents[i] > 0 && percents.take(i).any((p) => p > 0)
+                            ? gap
+                            : 0.0,
+                      ),
+                    TweenAnimationBuilder<double>(
+                      tween: Tween<double>(end: percents[i]),
+                      duration: const Duration(milliseconds: 340),
+                      curve: Curves.easeOutCubic,
+                      builder: (_, pct, child) {
+                        final flex = (pct * 100).round();
+                        if (flex <= 0) return const SizedBox.shrink();
+                        return Expanded(flex: flex, child: child!);
+                      },
+                      child: ColoredBox(color: segments[i].color),
+                    ),
+                  ],
+                ],
+              ),
+      ),
+    );
+  }
+}
+
+/// FlClash `_ServiceBadge`-inspired superellipse avatar/icon tile with a
+/// Path-notched live status dot cleanly cut out of the bottom-right corner.
+class FlNotchedBadge extends StatelessWidget {
+  final double size;
+  final double? radius;
+  final Color? backgroundColor;
+  final Color? statusDotColor;
+  final Widget child;
+
+  const FlNotchedBadge({
+    super.key,
+    required this.child,
+    this.size = 42.0,
+    this.radius,
+    this.backgroundColor,
+    this.statusDotColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final fill = backgroundColor ?? FlSurfaceLevel.block.colorOf(scheme);
+    final effectiveRadius = radius ?? (size * 0.30).clamp(10.0, 16.0);
+
+    return CustomPaint(
+      size: Size.square(size),
+      painter: _NotchedBadgePainter(
+        color: fill,
+        radius: effectiveRadius,
+        dot: statusDotColor,
+        dotRadius: math.max(size / 9.5, 4.2),
+        ring: math.max(size / 17.0, 2.2),
+      ),
+      child: SizedBox.square(
+        dimension: size,
+        child: Center(child: child),
+      ),
+    );
+  }
+}
+
+class _NotchedBadgePainter extends CustomPainter {
+  final Color color;
+  final double radius;
+  final Color? dot;
+  final double dotRadius;
+  final double ring;
+
+  const _NotchedBadgePainter({
+    required this.color,
+    required this.radius,
+    required this.dot,
+    required this.dotRadius,
+    required this.ring,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final bounds = Offset.zero & size;
+    final tile = RSuperellipse.fromRectAndRadius(bounds, Radius.circular(radius));
+    final paint = Paint()
+      ..color = color
+      ..isAntiAlias = true;
+
+    final d = dot;
+    if (d == null) {
+      canvas.drawRSuperellipse(tile, paint);
+      return;
+    }
+
+    final center = Offset(size.width - dotRadius, size.height - dotRadius);
+    final notch = Path()..addOval(Rect.fromCircle(center: center, radius: dotRadius + ring));
+    final notchedTile = Path.combine(
+      PathOperation.difference,
+      Path()..addRSuperellipse(tile),
+      notch,
+    );
+    canvas
+      ..drawPath(notchedTile, paint)
+      ..drawCircle(
+        center,
+        dotRadius,
+        Paint()
+          ..color = d
+          ..isAntiAlias = true,
+      );
+  }
+
+  @override
+  bool shouldRepaint(_NotchedBadgePainter old) =>
+      old.color != color ||
+      old.radius != radius ||
+      old.dot != dot ||
+      old.dotRadius != dotRadius ||
+      old.ring != ring;
+}
+
+/// FlClash v0.9.5 floating superellipse modal sheet with 28x4 drag handle pill
+/// and clean header toolbar (`title` + circular tonal close button).
+Future<T?> showFlBottomSheet<T>({
+  required BuildContext context,
+  required String title,
+  String? subtitle,
+  required WidgetBuilder builder,
+}) {
+  return showModalBottomSheet<T>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    showDragHandle: false,
+    backgroundColor: Colors.transparent,
+    elevation: 0,
+    builder: (ctx) {
+      final scheme = Theme.of(ctx).colorScheme;
+      final pageBg = FlSurfaceLevel.page.colorOf(scheme);
+      final bottomInset = MediaQuery.viewInsetsOf(ctx).bottom;
+      final safeBottom = MediaQuery.paddingOf(ctx).bottom;
+
+      return Padding(
+        padding: EdgeInsets.only(bottom: bottomInset),
+        child: Container(
+          margin: const EdgeInsets.fromLTRB(8, 12, 8, 8),
+          decoration: ShapeDecoration(
+            color: pageBg,
+            shape: FlShape.all(34),
+            shadows: FlShadows.dock(ctx),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: FlSurfaceScope(
+            level: FlSurfaceLevel.page,
+            child: SingleChildScrollView(
+              physics: const BouncingScrollPhysics(),
+              padding: EdgeInsets.fromLTRB(20, 8, 20, math.max(20.0, safeBottom + 10.0)),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Centered 28x4 FlClash SheetDragHandle
+                  Center(
+                    child: Container(
+                      width: 30,
+                      height: 4,
+                      margin: const EdgeInsets.only(top: 2, bottom: 14),
+                      decoration: ShapeDecoration(
+                        color: scheme.onSurfaceVariant.withValues(alpha: 0.36),
+                        shape: FlShape.full,
+                      ),
+                    ),
+                  ),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(title, style: FlText.title2(ctx)),
+                            if (subtitle != null) ...[
+                              const SizedBox(height: 2),
+                              Text(subtitle, style: FlText.caption(ctx)),
+                            ],
+                          ],
+                        ),
+                      ),
+                      ElasticPress(
+                        onTap: () => Navigator.of(ctx).maybePop(),
+                        maxScaleBoost: 0.12,
+                        child: Container(
+                          width: 34,
+                          height: 34,
+                          decoration: ShapeDecoration(
+                            color: FlSurfaceLevel.card.colorOf(scheme),
+                            shape: FlShape.full,
+                          ),
+                          child: Icon(
+                            Icons.close_rounded,
+                            size: 18,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  builder(ctx),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+}

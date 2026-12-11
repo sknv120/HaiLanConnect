@@ -461,7 +461,16 @@ class BridgeController extends ChangeNotifier {
     } catch (_) {}
   }
 
+  String _scrubSecrets(String msg) {
+    final tok = activeProfile?.token;
+    if (tok != null && tok.length >= 4 && msg.contains(tok)) {
+      return msg.replaceAll(tok, '***');
+    }
+    return msg;
+  }
+
   void _handleSocketDropped(String reason) {
+    reason = _scrubSecrets(reason);
     _cleanupSocketOnly();
     wsLatencyMs = null;
     if (!_shouldStayConnected) {

@@ -236,10 +236,11 @@ class _FlNavigationDockState extends State<FlNavigationDock>
     final bottomMargin = math.max(16.0, safeBottom);
     final count = widget.destinations.length;
 
-    // Resting platter tint (FlClash: sunk dark tone-4 or soft light tone-90 @ 85%)
-    final restPlatterColor = isDark
-        ? const Color(0xD90A0B0F)
-        : const Color(0xD9E3E6EF);
+    // Resting platter tint (FlClash: secondary-tinted sunk dark tone-4 or soft light tone-90 @ 86%)
+    final restPlatterColor = (isDark
+            ? Color.lerp(scheme.secondary, const Color(0xFF07080C), 0.88)!
+            : Color.lerp(scheme.secondary, const Color(0xFFE7EBF3), 0.82)!)
+        .withValues(alpha: 0.86);
 
     return Align(
       alignment: Alignment.bottomCenter,
@@ -436,16 +437,16 @@ class _DockItemsRow extends StatelessWidget {
             children: [
               Icon(
                 filled ? d.selectedIcon : d.icon,
-                size: 24,
+                size: 25,
                 color: color,
               ),
-              const SizedBox(height: 2),
+              const SizedBox(height: 1.5),
               Text(
                 d.label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 10.5,
+                  fontSize: 10.2,
                   height: 1.15,
                   fontWeight: filled ? FontWeight.w700 : FontWeight.w600,
                   color: color,

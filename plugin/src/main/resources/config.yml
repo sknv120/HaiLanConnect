@@ -9,11 +9,12 @@ server:
   port: 25580
   # 在 App 中展示的服务器名称
   display-name: "我的世界 Paper 服务器"
-  # 供 /hailan uri 生成一键导入链接时使用的对外域名或公网 IP（留空则占位）
-  public-host: ""
 
 security:
-  # 访问令牌。留空或保持 CHANGE_ME 将在首次启动时自动生成 32 位高强度随机密钥并写回配置
+  # 认证密钥（Token）。
+  # 安全策略：本插件绝对不会在控制台、日志或指令中输出该密钥！
+  # 留空或保持 CHANGE_ME 将在首次启动时自动生成 32 位高强度随机密钥并写入本文件；
+  # 请直接打开 plugins/HaiLanConnect/config.yml 查看或自定义修改，保存后执行 /hailan reload 生效。
   token: "CHANGE_ME"
   # IP 白名单（留空列表表示允许所有通过 Token 鉴权的来源）
   ip-whitelist: []

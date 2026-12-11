@@ -230,6 +230,16 @@ void main() {
         matchesGoldenFile('previews/06_settings_dark.png'),
       );
 
+      // 8. Simplified 3-field Connect Server Floating Sheet (Dark Mode)
+      await tester.tap(find.text('添加服务器').first);
+      await _settleFrames(tester, steps: 9);
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('previews/08_connect_sheet_dark.png'),
+      );
+      Navigator.of(tester.element(find.text('连接服务器').first)).pop();
+      await _settleFrames(tester, steps: 5);
+
       // Unmount widget tree cleanly before tearDown disposes controller
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();

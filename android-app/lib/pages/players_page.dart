@@ -379,9 +379,13 @@ class _PlayersPageState extends State<PlayersPage> {
       dividerIndent: 68,
       showShadow: true,
       children: filtered.map((p) {
+        final status = context.flStatus;
         final pingTone = p.ping < 80
             ? FlPillTone.ok
             : (p.ping < 180 ? FlPillTone.warn : FlPillTone.error);
+        final pingDotColor = p.ping < 80
+            ? status.ok
+            : (p.ping < 180 ? status.warn : scheme.error);
 
         return FlPressSurface(
           borderRadius: 0,
@@ -393,14 +397,11 @@ class _PlayersPageState extends State<PlayersPage> {
           ),
           child: Row(
             children: [
-              Container(
-                width: 40,
-                height: 40,
-                alignment: Alignment.center,
-                decoration: ShapeDecoration(
-                  color: FlSurfaceLevel.block.colorOf(scheme),
-                  shape: FlShape.all(14),
-                ),
+              FlNotchedBadge(
+                size: 42,
+                radius: 14,
+                backgroundColor: FlSurfaceLevel.block.colorOf(scheme),
+                statusDotColor: pingDotColor,
                 child: Text(
                   p.name.isNotEmpty ? p.name[0].toUpperCase() : '?',
                   style: FlText.headline(context, color: scheme.primary),

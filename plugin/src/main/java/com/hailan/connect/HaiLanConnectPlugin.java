@@ -22,8 +22,6 @@ import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -65,7 +63,11 @@ public final class HaiLanConnectPlugin extends JavaPlugin implements Listener {
         this.economyService = new EconomyService(this);
         this.luckPermsService = new LuckPermsService(this);
         this.playerService = new PlayerService(this, economyService, luckPermsService);
-        this.consoleService = new ConsoleService(this, bridgeConfig.getConsoleHistorySize());
+        this.consoleService = new ConsoleService(
+                this,
+                bridgeConfig.getConsoleHistorySize(),
+                bridgeConfig.getToken()
+        );
 
         BridgeHttpHandler httpHandler = new BridgeHttpHandler(
                 getPluginMeta().getVersion(),
@@ -204,22 +206,13 @@ public final class HaiLanConnectPlugin extends JavaPlugin implements Listener {
                 startBridge();
                 sender.sendMessage(Component.text("[HaiLanConnect] 配置与桥接服务已重新加载。", NamedTextColor.GREEN));
             }
-            case "token" -> {
-                sender.sendMessage(Component.text("[HaiLanConnect] 当前访问 Token: ", NamedTextColor.GOLD)
-                        .append(Component.text(bridgeConfig.getToken(), NamedTextColor.WHITE)));
+            case "token", "uri" -> {
+                sender.sendMessage(Component.text(
+                        "[HaiLanConnect] 出于安全策略，认证密钥绝不会输出到控制台或聊天栏，请直接打开服务端 plugins/HaiLanConnect/config.yml 查看或修改 security.token。",
+                        NamedTextColor.RED
+                ));
             }
-            case "uri" -> {
-                String host = bridgeConfig.getPublicHost().isEmpty() ? "<你的服务器IP或域名>" : bridgeConfig.getPublicHost();
-                String encodedName = URLEncoder.encode(bridgeConfig.getDisplayName(), StandardCharsets.UTF_8);
-                String encodedToken = URLEncoder.encode(bridgeConfig.getToken(), StandardCharsets.UTF_8);
-                String uri = "hailan://connect?host=" + host
-                        + "&port=" + bridgeConfig.getPort()
-                        + "&token=" + encodedToken
-                        + "&name=" + encodedName;
-                sender.sendMessage(Component.text("[HaiLanConnect] App 一键导入链接:", NamedTextColor.AQUA));
-                sender.sendMessage(Component.text(uri, NamedTextColor.WHITE));
-            }
-            default -> sender.sendMessage(Component.text("用法: /hailan <status|reload|token|uri>", NamedTextColor.YELLOW));
+            default -> sender.sendMessage(Component.text("用法: /hailan <status|reload>", NamedTextColor.YELLOW));
         }
         return true;
     }
@@ -228,7 +221,7 @@ public final class HaiLanConnectPlugin extends JavaPlugin implements Listener {
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         if (args.length == 1) {
             String prefix = args[0].toLowerCase(Locale.ROOT);
-            return List.of("status", "reload", "token", "uri").stream()
+            return List.of("status", "reload").stream()
                     .filter(s -> s.startsWith(prefix))
                     .toList();
         }

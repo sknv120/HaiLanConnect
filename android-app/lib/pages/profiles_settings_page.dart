@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../models/server_profile.dart';
 import '../services/api_client.dart';
@@ -10,214 +9,388 @@ import '../widgets/fl_card.dart';
 import '../widgets/fl_controls.dart';
 import '../widgets/fl_navigation_dock.dart';
 
-class ProfilesSettingsPage extends StatelessWidget {
-  final BridgeController controller;
+/// Opens the ultra-clean 3-field FlClash floating sheet to add or edit a Paper server:
+/// Address + Port + Auth Token (from `plugins/HaiLanConnect/config.yml`).
+Future<void> showServerConnectSheet(
+  BuildContext context, {
+  required BridgeController controller,
+  ServerProfile? existing,
+}) async {
+  final saved = await showFlBottomSheet<ServerProfile>(
+    context: context,
+    title: existing == null ? '连接服务器' : '编辑服务器',
+    subtitle: '填入地址、端口与服务端 config.yml 中的认证密钥',
+    builder: (ctx) => _ServerConnectSheetBody(existing: existing),
+  );
 
-  const ProfilesSettingsPage({super.key, required this.controller});
+  if (saved != null) {
+    await controller.saveProfile(saved, selectAfterSave: true);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('已保存并连接 ${saved.name} (${saved.endpointLabel})')),
+      );
+    }
+  }
+}
 
-  Future<void> _openProfileEditor(BuildContext context, {ServerProfile? existing}) async {
-    final nameCtrl = TextEditingController(text: existing?.name ?? '');
-    final hostCtrl = TextEditingController(text: existing?.host ?? '');
-    final portCtrl = TextEditingController(text: (existing?.port ?? 25580).toString());
-    final tokenCtrl = TextEditingController(text: existing?.token ?? '');
-    bool useTls = existing?.useTls ?? false;
-    bool obscureToken = true;
+class _ServerConnectSheetBody extends StatefulWidget {
+  final ServerProfile? existing;
 
-    final saved = await showModalBottomSheet<ServerProfile>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setInner) {
-          final bottomInset = MediaQuery.viewInsetsOf(ctx).bottom;
-          return Padding(
-            padding: EdgeInsets.fromLTRB(20, 4, 20, 24 + bottomInset),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    existing == null ? '添加 Paper 服务器节点' : '编辑服务器节点',
-                    style: FlText.title2(ctx),
-                  ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: nameCtrl,
-                    decoration: const InputDecoration(
-                      labelText: '节点名称',
-                      hintText: '例如：主生存服 / Paper 1.21',
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        flex: 3,
-                        child: TextField(
-                          controller: hostCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'VPS 地址 / 域名',
-                            hintText: '如 1.2.3.4 或 mc.example.com',
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        flex: 2,
-                        child: TextField(
-                          controller: portCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: '桥接端口',
-                            hintText: '25580',
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: tokenCtrl,
-                    obscureText: obscureToken,
+  const _ServerConnectSheetBody({this.existing});
+
+  @override
+  State<_ServerConnectSheetBody> createState() => _ServerConnectSheetBodyState();
+}
+
+class _ServerConnectSheetBodyState extends State<_ServerConnectSheetBody> {
+  late final TextEditingController _hostCtrl;
+  late final TextEditingController _portCtrl;
+  late final TextEditingController _tokenCtrl;
+  late final TextEditingController _nameCtrl;
+  late bool _useTls;
+  bool _obscureToken = true;
+  late bool _showAdvanced;
+  String? _validationError;
+
+  @override
+  void initState() {
+    super.initState();
+    final e = widget.existing;
+    _hostCtrl = TextEditingController(text: e?.host ?? '');
+    _portCtrl = TextEditingController(text: (e?.port ?? 25580).toString());
+    _tokenCtrl = TextEditingController(text: e?.token ?? '');
+    _nameCtrl = TextEditingController(
+      text: (e != null && e.name != e.host) ? e.name : '',
+    );
+    _useTls = e?.useTls ?? false;
+    _showAdvanced = e != null &&
+        (e.useTls || (e.name.isNotEmpty && e.name != e.host));
+  }
+
+  @override
+  void dispose() {
+    _hostCtrl.dispose();
+    _portCtrl.dispose();
+    _tokenCtrl.dispose();
+    _nameCtrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final parsed = ServerProfile.parseEndpoint(
+      _hostCtrl.text,
+      _portCtrl.text,
+      fallbackTls: _useTls,
+    );
+    final token = _tokenCtrl.text.trim();
+    if (parsed.host.isEmpty) {
+      setState(() => _validationError = '请填写服务器地址（IP 或域名）');
+      return;
+    }
+    if (token.isEmpty) {
+      setState(() => _validationError = '请填写认证密钥（在服务端 config.yml 查看）');
+      return;
+    }
+    final customName = _nameCtrl.text.trim();
+    final profile = ServerProfile(
+      id: widget.existing?.id ?? 'srv_${DateTime.now().millisecondsSinceEpoch}',
+      name: customName.isEmpty ? parsed.host : customName,
+      host: parsed.host,
+      port: parsed.port,
+      token: token,
+      useTls: parsed.useTls,
+    );
+    Navigator.pop(context, profile);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        FlGroupedCard(
+          dividerIndent: 52,
+          children: [
+            _SheetFieldRow(
+              icon: Icons.dns_outlined,
+              label: '服务器地址',
+              child: TextField(
+                controller: _hostCtrl,
+                textInputAction: TextInputAction.next,
+                style: FlText.subheadline(context),
+                decoration: InputDecoration(
+                  isDense: true,
+                  filled: false,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  contentPadding: EdgeInsets.zero,
+                  hintText: '如 1.2.3.4 或 mc.example.com',
+                  hintStyle: FlText.footnote(context),
+                ),
+                onChanged: (_) {
+                  if (_validationError != null) {
+                    setState(() => _validationError = null);
+                  }
+                },
+              ),
+            ),
+            _SheetFieldRow(
+              icon: Icons.tag_rounded,
+              label: '端口号',
+              child: TextField(
+                controller: _portCtrl,
+                keyboardType: TextInputType.number,
+                textInputAction: TextInputAction.next,
+                style: FlText.subheadline(context).copyWith(
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+                decoration: InputDecoration(
+                  isDense: true,
+                  filled: false,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  contentPadding: EdgeInsets.zero,
+                  hintText: '25580',
+                  hintStyle: FlText.footnote(context),
+                ),
+              ),
+            ),
+            _SheetFieldRow(
+              icon: Icons.vpn_key_outlined,
+              label: '认证密钥 (Token)',
+              trailing: IconButton(
+                visualDensity: VisualDensity.compact,
+                icon: Icon(
+                  _obscureToken ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                  size: 19,
+                  color: scheme.onSurfaceVariant,
+                ),
+                onPressed: () => setState(() => _obscureToken = !_obscureToken),
+              ),
+              child: TextField(
+                controller: _tokenCtrl,
+                obscureText: _obscureToken,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _submit(),
+                style: FlText.subheadline(context),
+                decoration: InputDecoration(
+                  isDense: true,
+                  filled: false,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  contentPadding: EdgeInsets.zero,
+                  hintText: '查看服务端 config.yml 的 security.token',
+                  hintStyle: FlText.footnote(context),
+                ),
+                onChanged: (_) {
+                  if (_validationError != null) {
+                    setState(() => _validationError = null);
+                  }
+                },
+              ),
+            ),
+          ],
+        ),
+
+        const SizedBox(height: 10),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.shield_outlined, size: 14, color: scheme.onSurfaceVariant),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  '出于安全策略，认证密钥仅保存在服务端 plugins/HaiLanConnect/config.yml 中，绝不会在控制台输出。',
+                  style: FlText.caption(context).copyWith(height: 1.4),
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        // Optional collapsible section for custom nickname & HTTPS/WSS
+        const SizedBox(height: 10),
+        FlPressSurface(
+          borderRadius: 14,
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          onTap: () => setState(() => _showAdvanced = !_showAdvanced),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                _showAdvanced
+                    ? Icons.keyboard_arrow_up_rounded
+                    : Icons.keyboard_arrow_down_rounded,
+                size: 18,
+                color: scheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 4),
+              Text(
+                '可选设置（备注名 / HTTPS）',
+                style: FlText.caption(context, emphasized: true),
+              ),
+            ],
+          ),
+        ),
+
+        AnimatedCrossFade(
+          duration: const Duration(milliseconds: 220),
+          crossFadeState:
+              _showAdvanced ? CrossFadeState.showSecond : CrossFadeState.showFirst,
+          firstChild: const SizedBox.shrink(),
+          secondChild: Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: FlGroupedCard(
+              dividerIndent: 52,
+              children: [
+                _SheetFieldRow(
+                  icon: Icons.badge_outlined,
+                  label: '备注名称（留空自动使用地址）',
+                  child: TextField(
+                    controller: _nameCtrl,
+                    style: FlText.subheadline(context),
                     decoration: InputDecoration(
-                      labelText: '安全令牌 (Token)',
-                      hintText: '来自服务端 /hailan token',
-                      suffixIcon: IconButton(
-                        icon: Icon(obscureToken ? Icons.visibility_off : Icons.visibility),
-                        onPressed: () => setInner(() => obscureToken = !obscureToken),
-                      ),
+                      isDense: true,
+                      filled: false,
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      contentPadding: EdgeInsets.zero,
+                      hintText: '例如：主生存服',
+                      hintStyle: FlText.footnote(context),
                     ),
                   ),
-                  const SizedBox(height: 14),
-                  Row(
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  child: Row(
                     children: [
+                      Icon(Icons.lock_outline_rounded,
+                          size: 20, color: scheme.onSurfaceVariant),
+                      const SizedBox(width: 14),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              '启用 HTTPS / WSS 加密',
-                              style: FlText.subheadline(ctx, emphasized: true),
+                              'HTTPS / WSS 加密',
+                              style: FlText.subheadline(context, emphasized: true),
                             ),
                             Text(
-                              '若前端挂了 Nginx/Caddy TLS 反代请开启',
-                              style: FlText.caption(ctx),
+                              '前端配置了 TLS 反向代理时开启',
+                              style: FlText.caption(context),
                             ),
                           ],
                         ),
                       ),
                       FlSwitch(
-                        value: useTls,
-                        onChanged: (v) => setInner(() => useTls = v),
+                        value: _useTls,
+                        onChanged: (v) => setState(() => _useTls = v),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 18),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton.icon(
-                      onPressed: () {
-                        final host = hostCtrl.text.trim();
-                        final token = tokenCtrl.text.trim();
-                        final port = int.tryParse(portCtrl.text.trim()) ?? 25580;
-                        if (host.isEmpty || token.isEmpty) {
-                          ScaffoldMessenger.of(ctx).showSnackBar(
-                            const SnackBar(content: Text('请填写服务器地址与安全 Token')),
-                          );
-                          return;
-                        }
-                        final profile = ServerProfile(
-                          id: existing?.id ?? 'srv_${DateTime.now().millisecondsSinceEpoch}',
-                          name: nameCtrl.text.trim().isEmpty ? host : nameCtrl.text.trim(),
-                          host: host,
-                          port: port.clamp(1, 65535),
-                          token: token,
-                          useTls: useTls,
-                        );
-                        Navigator.pop(ctx, profile);
-                      },
-                      icon: const Icon(Icons.save_rounded),
-                      label: const Text('保存并连接'),
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
-          );
-        },
-      ),
-    );
-
-    if (saved != null) {
-      await controller.saveProfile(saved, selectAfterSave: true);
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('已保存节点 ${saved.name}')),
-        );
-      }
-    }
-  }
-
-  Future<void> _openImportUriDialog(BuildContext context) async {
-    final ctrl = TextEditingController();
-    final clip = await Clipboard.getData(Clipboard.kTextPlain);
-    final clipText = clip?.text?.trim() ?? '';
-    if (clipText.startsWith('hailan://') || clipText.startsWith('lianjie://')) {
-      ctrl.text = clipText;
-    }
-
-    if (!context.mounted) return;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('一键导入连接链接'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '在服务端控制台执行 /hailan uri 获取链接并粘贴到下方：',
-              style: FlText.footnote(ctx),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: ctrl,
-              maxLines: 3,
-              decoration: const InputDecoration(
-                hintText: 'hailan://connect?host=...&port=25580&token=...',
-              ),
-            ),
-          ],
+          ),
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('导入')),
+
+        if (_validationError != null) ...[
+          const SizedBox(height: 10),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: Text(
+              _validationError!,
+              style: FlText.caption(context, emphasized: true, color: scheme.error),
+            ),
+          ),
+        ],
+
+        const SizedBox(height: 16),
+        ElasticPress(
+          maxScaleBoost: 0.04,
+          onTap: _submit,
+          child: Container(
+            width: double.infinity,
+            height: 48,
+            alignment: Alignment.center,
+            decoration: ShapeDecoration(
+              color: scheme.primary,
+              shape: FlShape.full,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.bolt_rounded, size: 19, color: scheme.onPrimary),
+                const SizedBox(width: 6),
+                Text(
+                  widget.existing == null ? '保存并连接' : '保存更改',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: scheme.onPrimary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SheetFieldRow extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Widget child;
+  final Widget? trailing;
+
+  const _SheetFieldRow({
+    required this.icon,
+    required this.label,
+    required this.child,
+    this.trailing,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 11, 10, 11),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Icon(icon, size: 20, color: scheme.onSurfaceVariant),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label, style: FlText.caption(context, emphasized: true)),
+                const SizedBox(height: 3),
+                child,
+              ],
+            ),
+          ),
+          if (trailing != null) trailing!,
         ],
       ),
     );
-
-    if (ok != true) return;
-    final parsed = ServerProfile.tryParseUri(ctrl.text);
-    if (parsed == null) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: const Text('链接格式无效，请确认以 hailan://connect? 开头并包含 host 与 token'),
-            backgroundColor: Theme.of(context).colorScheme.error,
-          ),
-        );
-      }
-      return;
-    }
-
-    await controller.saveProfile(parsed, selectAfterSave: true);
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('已导入并切换到 ${parsed.name}')),
-      );
-    }
   }
+}
+
+class ProfilesSettingsPage extends StatelessWidget {
+  final BridgeController controller;
+
+  const ProfilesSettingsPage({super.key, required this.controller});
 
   Future<void> _testProfile(BuildContext context, ServerProfile profile) async {
     final sw = Stopwatch()..start();
@@ -249,6 +422,7 @@ class ProfilesSettingsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final status = context.flStatus;
     final topPad = FlFloatingHeader.topClearance(context);
     final bottomPad = FlDockInsetScope.of(context);
 
@@ -256,75 +430,70 @@ class ProfilesSettingsPage extends StatelessWidget {
       physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
       padding: EdgeInsets.fromLTRB(16, topPad + 4, 16, bottomPad + 20),
       children: [
-        // 1. Server Profiles Section (iOS 27 / FlClash Inset-Grouped Card)
+        // 1. Server Profiles Section (Simplified: Direct Add with Address + Port + Token)
         FlSectionHeader(
           title: '服务器节点',
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ElasticPress(
-                onTap: () => _openImportUriDialog(context),
-                child: Container(
-                  height: 32,
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  decoration: ShapeDecoration(
-                    color: FlSurfaceLevel.card.colorOf(scheme),
-                    shape: FlShape.full,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.link_rounded, size: 16, color: scheme.onSurface),
-                      const SizedBox(width: 5),
-                      Text(
-                        '导入',
-                        style: FlText.caption(context, emphasized: true, color: scheme.onSurface),
-                      ),
-                    ],
-                  ),
-                ),
+          trailing: ElasticPress(
+            onTap: () => showServerConnectSheet(context, controller: controller),
+            child: Container(
+              height: 32,
+              padding: const EdgeInsets.symmetric(horizontal: 13),
+              decoration: ShapeDecoration(
+                color: scheme.primary,
+                shape: FlShape.full,
               ),
-              const SizedBox(width: 8),
-              ElasticPress(
-                onTap: () => _openProfileEditor(context),
-                child: Container(
-                  height: 32,
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  decoration: ShapeDecoration(
-                    color: scheme.primary,
-                    shape: FlShape.full,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.add_rounded, size: 16, color: scheme.onPrimary),
+                  const SizedBox(width: 4),
+                  Text(
+                    '添加服务器',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: scheme.onPrimary,
+                    ),
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.add_rounded, size: 16, color: scheme.onPrimary),
-                      const SizedBox(width: 4),
-                      Text(
-                        '添加',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                          color: scheme.onPrimary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
 
         if (controller.profiles.isEmpty)
           FlDashboardCard(
             radius: FlCorner.listGroup,
+            onTap: () => showServerConnectSheet(context, controller: controller),
             child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              child: Center(
-                child: Text(
-                  '暂无服务器配置，点击右上角“导入”或“添加”创建节点',
-                  style: FlText.footnote(context),
-                ),
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              child: Row(
+                children: [
+                  FlNotchedBadge(
+                    size: 40,
+                    backgroundColor: FlSurfaceLevel.block.colorOf(scheme),
+                    child: Icon(Icons.add_circle_outline_rounded,
+                        size: 20, color: scheme.primary),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '点击添加 Paper 服务器',
+                          style: FlText.subheadline(context, emphasized: true),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '仅需填写地址、端口号与 config.yml 认证密钥',
+                          style: FlText.caption(context),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(Icons.chevron_right_rounded, color: scheme.onSurfaceVariant),
+                ],
               ),
             ),
           )
@@ -333,17 +502,29 @@ class ProfilesSettingsPage extends StatelessWidget {
             dividerIndent: 68,
             showShadow: true,
             children: controller.profiles.map((p) {
-              final isSelected = controller.activeProfile?.id == p.id;
+              final isSelected = controller.activeProfile?.id == p.id && !controller.isDemoMode;
+              final isLive = isSelected && controller.isConnected;
               return FlPressSurface(
                 borderRadius: 0,
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
                 onTap: () => controller.selectProfile(p.id),
                 child: Row(
                   children: [
-                    CookieBadge(
-                      active: isSelected,
-                      icon: Icons.dns_rounded,
-                      size: 40,
+                    FlNotchedBadge(
+                      size: 42,
+                      backgroundColor: isSelected
+                          ? scheme.primaryContainer
+                          : FlSurfaceLevel.block.colorOf(scheme),
+                      statusDotColor: isLive
+                          ? status.ok
+                          : (isSelected ? scheme.primary : null),
+                      child: Icon(
+                        Icons.dns_rounded,
+                        size: 20,
+                        color: isSelected
+                            ? scheme.onPrimaryContainer
+                            : scheme.onSurfaceVariant,
+                      ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -386,16 +567,12 @@ class ProfilesSettingsPage extends StatelessWidget {
                           case 'test':
                             await _testProfile(context, p);
                             break;
-                          case 'copy':
-                            await Clipboard.setData(ClipboardData(text: p.toShareUri()));
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('已复制导入链接')),
-                              );
-                            }
-                            break;
                           case 'edit':
-                            await _openProfileEditor(context, existing: p);
+                            await showServerConnectSheet(
+                              context,
+                              controller: controller,
+                              existing: p,
+                            );
                             break;
                           case 'delete':
                             await controller.deleteProfile(p.id);
@@ -404,7 +581,6 @@ class ProfilesSettingsPage extends StatelessWidget {
                       },
                       itemBuilder: (_) => const [
                         PopupMenuItem(value: 'test', child: Text('测试连通性')),
-                        PopupMenuItem(value: 'copy', child: Text('复制分享链接')),
                         PopupMenuItem(value: 'edit', child: Text('编辑配置')),
                         PopupMenuItem(value: 'delete', child: Text('删除节点')),
                       ],
@@ -422,7 +598,7 @@ class ProfilesSettingsPage extends StatelessWidget {
             _SettingsSwitchRow(
               icon: Icons.science_outlined,
               title: '本地演示模式 (Demo)',
-              subtitle: '无需部署服务端，完整预览实时曲线、经济、权限组与控制台',
+              subtitle: '无需部署服务端，完整预览热力图、实时曲线、经济与控制台',
               value: controller.isDemoMode,
               onChanged: (enabled) {
                 if (enabled) {
@@ -431,7 +607,6 @@ class ProfilesSettingsPage extends StatelessWidget {
                   controller.exitDemoMode();
                 }
               },
-              showCookieIcon: controller.isDemoMode,
             ),
           ],
         ),
@@ -472,7 +647,6 @@ class ProfilesSettingsPage extends StatelessWidget {
               subtitle: '浮动导航栏、顶栏按钮与按压水滴折射光效',
               value: controller.liquidGlassEnabled,
               onChanged: controller.setLiquidGlassEnabled,
-              showCookieIcon: true,
             ),
 
             // High-quality GLSL refraction toggle
@@ -573,7 +747,7 @@ class ProfilesSettingsPage extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.all(16),
               child: Text(
-                'HaiLanConnect v1.2.0 · Liquid Glass Edition\n配合 Paper 1.21.x 插件 HaiLanConnect 使用，实时监控 VPS CPU / 内存 / 负载热力图 / 运行时长与 TPS，并集成 Vault 经济、LuckPerms 权限组、玩家控制与流式控制台。',
+                'HaiLanConnect v1.2.1 · Liquid Glass Edition\n配合 Paper 1.21.x 插件 HaiLanConnect 使用，实时监控 VPS CPU / 内存 / 负载热力图 / 运行时长与 TPS，并集成 Vault 经济、LuckPerms 权限组、玩家控制与流式控制台。',
                 style: FlText.footnote(context).copyWith(height: 1.55),
               ),
             ),
@@ -584,13 +758,14 @@ class ProfilesSettingsPage extends StatelessWidget {
   }
 }
 
+/// FlClash `DashboardSwitchRow`-style setting row:
+/// morphing 6-sided scalloped Cookie badge when ON -> calm neutral circle when OFF.
 class _SettingsSwitchRow extends StatelessWidget {
   final IconData icon;
   final String title;
   final String subtitle;
   final bool value;
   final ValueChanged<bool> onChanged;
-  final bool showCookieIcon;
 
   const _SettingsSwitchRow({
     required this.icon,
@@ -598,30 +773,17 @@ class _SettingsSwitchRow extends StatelessWidget {
     required this.subtitle,
     required this.value,
     required this.onChanged,
-    this.showCookieIcon = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     return FlPressSurface(
       borderRadius: 0,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
       onTap: () => onChanged(!value),
       child: Row(
         children: [
-          if (showCookieIcon)
-            CookieBadge(active: value, icon: icon, size: 38)
-          else
-            Container(
-              width: 38,
-              height: 38,
-              decoration: ShapeDecoration(
-                color: FlSurfaceLevel.block.colorOf(scheme),
-                shape: FlShape.all(12),
-              ),
-              child: Icon(icon, size: 19, color: scheme.onSurfaceVariant),
-            ),
+          CookieBadge(active: value, icon: icon, size: 38),
           const SizedBox(width: 12),
           Expanded(
             child: Column(

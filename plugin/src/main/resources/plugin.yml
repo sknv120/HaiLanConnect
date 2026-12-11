@@ -15,7 +15,7 @@ commands:
       - hlc
       - hailanconnect
       - lianjie
-    usage: /hailan <status|reload|token|uri>
+    usage: /hailan <status|reload>
     permission: hailanconnect.admin
 permissions:
   hailanconnect.admin:

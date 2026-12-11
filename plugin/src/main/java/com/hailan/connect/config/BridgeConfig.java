@@ -59,7 +59,7 @@ public final class BridgeConfig {
             token = generateSecureToken(32);
             cfg.set("security.token", token);
             plugin.saveConfig();
-            plugin.getLogger().warning("已自动生成新的安全 Token，请使用 /hailan token 查看或在 config.yml 中修改。");
+            plugin.getLogger().warning("已自动生成 32 位安全认证密钥并写入 plugins/HaiLanConnect/config.yml（出于安全策略，密钥不会输出到控制台，请直接打开配置文件查看或修改）。");
         }
 
         String bindHost = cfg.getString("server.bind-host", "0.0.0.0");
