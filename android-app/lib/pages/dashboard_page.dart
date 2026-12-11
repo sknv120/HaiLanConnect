@@ -8,6 +8,7 @@ import '../widgets/elastic_motion.dart';
 import '../widgets/fl_card.dart';
 import '../widgets/fl_controls.dart';
 import '../widgets/fl_navigation_dock.dart';
+import '../widgets/fl_toast.dart';
 import '../widgets/metric_line_chart.dart';
 import '../widgets/server_heatmap_card.dart';
 import 'profiles_settings_page.dart';
@@ -42,12 +43,14 @@ class DashboardPage extends StatelessWidget {
         physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
         padding: EdgeInsets.fromLTRB(16, topPad + 4, 16, bottomPad + 16),
         children: [
-          // 1. Hero Server Connection Card (borderless 34dp superellipse + CookieBadge)
-          _buildHeroCard(context),
+          // 1. Hero Server Connection Card (borderless 34dp superellipse + FlNotchedBadge)
+          AtomicReveal(index: 0, child: _buildHeroCard(context)),
 
           if (profile == null) ...[
             const SizedBox(height: 14),
-            FlDashboardCard(
+            AtomicReveal(
+              index: 1,
+              child: FlDashboardCard(
               title: '快速开始',
               icon: Icons.rocket_launch_outlined,
               child: Column(
@@ -124,11 +127,14 @@ class DashboardPage extends StatelessWidget {
                 ],
               ),
             ),
+            ),
           ] else ...[
             const SizedBox(height: 14),
 
             // 2. VPS CPU Live Telemetry Card (FlClash NetworkSpeed Dual-Block Sparkline Pattern)
-            FlDashboardCard(
+            AtomicReveal(
+              index: 1,
+              child: FlDashboardCard(
               title: 'VPS 处理器负载',
               icon: Icons.memory_rounded,
               trailing: overview != null
@@ -142,9 +148,7 @@ class DashboardPage extends StatelessWidget {
                   Expanded(
                     child: _SparklineMetricTile(
                       label: 'VPS 总 CPU',
-                      value: overview != null
-                          ? overview.vps.systemCpuPercent.toStringAsFixed(1)
-                          : '--',
+                      numericValue: overview?.vps.systemCpuPercent,
                       unit: '%',
                       values: controller.metricHistory.map((e) => e.systemCpu).toList(),
                       seriesColor: scheme.primary,
@@ -157,9 +161,7 @@ class DashboardPage extends StatelessWidget {
                   Expanded(
                     child: _SparklineMetricTile(
                       label: 'MC 进程 CPU',
-                      value: overview != null
-                          ? overview.vps.processCpuPercent.toStringAsFixed(1)
-                          : '--',
+                      numericValue: overview?.vps.processCpuPercent,
                       unit: '%',
                       values: controller.metricHistory.map((e) => e.processCpu).toList(),
                       seriesColor: status.series2,
@@ -171,19 +173,25 @@ class DashboardPage extends StatelessWidget {
                 ],
               ),
             ),
+            ),
 
             const SizedBox(height: 14),
 
             // 3. Server Activity & Load Heatmap Card (7-day activity + 60-tick live matrix)
-            ServerHeatmapCard(
-              overview: overview,
-              metricHistory: controller.metricHistory,
+            AtomicReveal(
+              index: 2,
+              child: ServerHeatmapCard(
+                overview: overview,
+                metricHistory: controller.metricHistory,
+              ),
             ),
 
             const SizedBox(height: 14),
 
             // 4. VPS Physical RAM + JVM Heap Telemetry Card
-            FlDashboardCard(
+            AtomicReveal(
+              index: 3,
+              child: FlDashboardCard(
               title: '内存监控',
               icon: Icons.storage_rounded,
               trailing: overview != null
@@ -204,9 +212,7 @@ class DashboardPage extends StatelessWidget {
                       Expanded(
                         child: _SparklineMetricTile(
                           label: 'VPS 物理内存',
-                          value: overview != null
-                              ? overview.vps.memoryUsagePercent.toStringAsFixed(1)
-                              : '--',
+                          numericValue: overview?.vps.memoryUsagePercent,
                           unit: '%',
                           values: controller.metricHistory
                               .map((e) => e.vpsRamPercent)
@@ -221,9 +227,7 @@ class DashboardPage extends StatelessWidget {
                       Expanded(
                         child: _SparklineMetricTile(
                           label: 'JVM 堆内存',
-                          value: overview != null
-                              ? overview.jvm.heapUsagePercent.toStringAsFixed(1)
-                              : '--',
+                          numericValue: overview?.jvm.heapUsagePercent,
                           unit: '%',
                           values: controller.metricHistory
                               .map((e) => e.jvmHeapPercent)
@@ -249,11 +253,14 @@ class DashboardPage extends StatelessWidget {
                 ],
               ),
             ),
+            ),
 
             const SizedBox(height: 14),
 
-            // 4. Cohesive 2x2 Bento Card (Server Uptime / VPS Uptime / TPS / Players)
-            FlDashboardCard(
+            // 5. Cohesive 2x2 Bento Card (Server Uptime / VPS Uptime / TPS / Players)
+            AtomicReveal(
+              index: 4,
+              child: FlDashboardCard(
               title: '运行概览',
               icon: Icons.insights_rounded,
               child: Column(
@@ -339,11 +346,14 @@ class DashboardPage extends StatelessWidget {
                 ],
               ),
             ),
+            ),
 
             const SizedBox(height: 14),
 
-            // 5. Integrations & Quick Actions Card
-            FlDashboardCard(
+            // 6. Integrations & Quick Actions Card
+            AtomicReveal(
+              index: 5,
+              child: FlDashboardCard(
               title: '联动与快捷控制',
               icon: Icons.extension_outlined,
               child: Column(
@@ -417,6 +427,7 @@ class DashboardPage extends StatelessWidget {
                   ),
                 ],
               ),
+            ),
             ),
           ],
         ],
@@ -537,26 +548,21 @@ class DashboardPage extends StatelessWidget {
     try {
       final msg = await api.playerAction(action: 'broadcast', value: ctrl.text.trim());
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+        FlToast.success(context, msg);
       }
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(e.toString()),
-            backgroundColor: Theme.of(context).colorScheme.error,
-          ),
-        );
+        FlToast.error(context, e.toString());
       }
     }
   }
 }
 
-/// FlClash `NetworkSpeedCard` inner block: large tabular figure perched over
-/// a tranquil full-bleed Gaussian-smoothed live sparkline.
+/// FlClash `NetworkSpeedCard` inner block: large tabular figure (rolling via
+/// OriginOS `AtomicNumberText`) perched over a tranquil Gaussian-smoothed live sparkline.
 class _SparklineMetricTile extends StatelessWidget {
   final String label;
-  final String value;
+  final double? numericValue;
   final String unit;
   final String subtitle;
   final List<double> values;
@@ -564,7 +570,7 @@ class _SparklineMetricTile extends StatelessWidget {
 
   const _SparklineMetricTile({
     required this.label,
-    required this.value,
+    required this.numericValue,
     required this.unit,
     required this.subtitle,
     required this.values,
@@ -637,7 +643,11 @@ class _SparklineMetricTile extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.baseline,
                       textBaseline: TextBaseline.alphabetic,
                       children: [
-                        Text(value, style: FlText.title1(context)),
+                        AtomicNumberText(
+                          value: numericValue,
+                          formatter: (v) => v.toStringAsFixed(1),
+                          style: FlText.title1(context),
+                        ),
                         const SizedBox(width: 3),
                         Text(
                           unit,

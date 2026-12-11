@@ -65,7 +65,16 @@ public final class EmbeddedBridgeServer {
     private final EconomyService economyService;
     private final LuckPermsService luckPermsService;
 
+    private static final int MAX_AUTH_FAILURES = 10;
+    private static final long AUTH_WINDOW_MS = 60_000L;
+    private static final long AUTH_BLOCK_MS = 60_000L;
+    private static final int AUTH_TRACKER_PRUNE_THRESHOLD = 2048;
+    private static final int AUTH_TRACKER_HARD_CAP = 4096;
+    private static final long AUTH_PRUNE_INTERVAL_MS = 5_000L;
+
     private final Set<Channel> wsChannels = ConcurrentHashMap.newKeySet();
+    private final Map<String, AuthFailureTracker> authFailures = new ConcurrentHashMap<>();
+    private volatile long lastAuthPruneMs = 0L;
     private final ExecutorService workerExecutor = Executors.newVirtualThreadPerTaskExecutor();
 
     private EventLoopGroup bossGroup;
@@ -163,6 +172,75 @@ public final class EmbeddedBridgeServer {
         envelope.put("type", type);
         envelope.put("data", data);
         return httpHandler.getGson().toJson(envelope);
+    }
+
+    private boolean isRateLimited(String remoteIp) {
+        if (remoteIp == null || remoteIp.isEmpty()) {
+            return false;
+        }
+        AuthFailureTracker tracker = authFailures.get(remoteIp);
+        if (tracker == null) {
+            return false;
+        }
+        long now = System.currentTimeMillis();
+        synchronized (tracker) {
+            if (tracker.blockedUntilMs > now) {
+                return true;
+            }
+            if (now - tracker.windowStartMs > AUTH_WINDOW_MS && tracker.blockedUntilMs <= now) {
+                authFailures.remove(remoteIp, tracker);
+            }
+            return false;
+        }
+    }
+
+    private void recordAuthFailure(String remoteIp) {
+        if (remoteIp == null || remoteIp.isEmpty()) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        // Throttle stale-entry sweeps & enforce a strict memory cap under random-IP floods
+        if (authFailures.size() > AUTH_TRACKER_PRUNE_THRESHOLD
+                && (now - lastAuthPruneMs) >= AUTH_PRUNE_INTERVAL_MS) {
+            lastAuthPruneMs = now;
+            authFailures.entrySet().removeIf(e -> {
+                AuthFailureTracker t = e.getValue();
+                synchronized (t) {
+                    return t.blockedUntilMs <= now && (now - t.windowStartMs) > AUTH_WINDOW_MS;
+                }
+            });
+        }
+        if (authFailures.size() >= AUTH_TRACKER_HARD_CAP && !authFailures.containsKey(remoteIp)) {
+            return;
+        }
+        AuthFailureTracker tracker = authFailures.computeIfAbsent(remoteIp, k -> new AuthFailureTracker(now));
+        synchronized (tracker) {
+            if (now - tracker.windowStartMs > AUTH_WINDOW_MS) {
+                tracker.windowStartMs = now;
+                tracker.failures = 0;
+            }
+            tracker.failures++;
+            if (tracker.failures >= MAX_AUTH_FAILURES) {
+                tracker.blockedUntilMs = now + AUTH_BLOCK_MS;
+                tracker.failures = 0;
+            }
+        }
+    }
+
+    private void clearAuthFailure(String remoteIp) {
+        if (remoteIp != null && !remoteIp.isEmpty()) {
+            authFailures.remove(remoteIp);
+        }
+    }
+
+    private static final class AuthFailureTracker {
+        long windowStartMs;
+        int failures;
+        long blockedUntilMs;
+
+        AuthFailureTracker(long windowStartMs) {
+            this.windowStartMs = windowStartMs;
+        }
     }
 
     private boolean isAuthorized(FullHttpRequest req, Map<String, List<String>> query) {
@@ -267,10 +345,16 @@ public final class EmbeddedBridgeServer {
             // WebSocket upgrade on /ws
             String upgrade = req.headers().get(HttpHeaderNames.UPGRADE);
             if ("/ws".equals(path) && upgrade != null && "websocket".equalsIgnoreCase(upgrade.trim())) {
-                if (!isAuthorized(req, query)) {
-                    sendJsonResponse(ctx, ApiResponse.error(401, "WebSocket 鉴权失败：Token 无效"), false);
+                if (isRateLimited(remoteIp)) {
+                    sendJsonResponse(ctx, ApiResponse.error(429, "认证失败次数过多，请稍后再试"), false);
                     return;
                 }
+                if (!isAuthorized(req, query)) {
+                    recordAuthFailure(remoteIp);
+                    sendJsonResponse(ctx, ApiResponse.error(401, "WebSocket 鉴权失败：认证密钥无效"), false);
+                    return;
+                }
+                clearAuthFailure(remoteIp);
                 String host = req.headers().get(HttpHeaderNames.HOST);
                 String wsUrl = "ws://" + (host != null ? host : "localhost") + req.uri();
                 WebSocketServerHandshakerFactory wsFactory = new WebSocketServerHandshakerFactory(wsUrl, null, true, 1024 * 1024);
@@ -302,9 +386,17 @@ public final class EmbeddedBridgeServer {
             boolean keepAlive = HttpUtil.isKeepAlive(req);
 
             // Public /api/ping does not require token; all other endpoints require Bearer token
-            if (!"/api/ping".equals(path) && !isAuthorized(req, query)) {
-                sendJsonResponse(ctx, ApiResponse.error(401, "未授权访问：请检查 Token 是否正确"), false);
-                return;
+            if (!"/api/ping".equals(path)) {
+                if (isRateLimited(remoteIp)) {
+                    sendJsonResponse(ctx, ApiResponse.error(429, "认证失败次数过多，请稍后再试"), false);
+                    return;
+                }
+                if (!isAuthorized(req, query)) {
+                    recordAuthFailure(remoteIp);
+                    sendJsonResponse(ctx, ApiResponse.error(401, "未授权访问：请检查认证密钥是否正确"), false);
+                    return;
+                }
+                clearAuthFailure(remoteIp);
             }
 
             String method = req.method().name();

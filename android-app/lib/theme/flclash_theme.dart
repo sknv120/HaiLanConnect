@@ -507,9 +507,10 @@ class FlClashTheme {
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
+        insetPadding: const EdgeInsets.fromLTRB(16, 0, 16, 108),
         backgroundColor: isDark ? const Color(0xFF282B34) : const Color(0xFF1B1E24),
         contentTextStyle: const TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w500),
-        shape: FlShape.all(FlCorner.lg),
+        shape: FlShape.full,
       ),
     );
   }

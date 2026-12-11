@@ -365,7 +365,7 @@ public final class PlayerService {
                 item.put("uuid", profile != null && profile.getUniqueId() != null ? profile.getUniqueId().toString() : "");
                 item.put("reason", entry.getReason() != null ? entry.getReason() : "");
                 item.put("source", entry.getSource());
-                item.put("createdAt", entry.getCreated().getTime());
+                item.put("createdAt", entry.getCreated() != null ? entry.getCreated().getTime() : 0L);
                 item.put("expiresAt", entry.getExpiration() != null ? entry.getExpiration().getTime() : 0L);
                 list.add(item);
             }

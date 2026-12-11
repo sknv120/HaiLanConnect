@@ -22,8 +22,11 @@ import java.util.concurrent.TimeUnit;
 
 final class VaultEconomyHook {
 
+    private static final long TOP_CACHE_TTL_MS = 10_000L;
+
     private final JavaPlugin plugin;
     private final Economy economy;
+    private volatile TopCache topCache;
 
     VaultEconomyHook(JavaPlugin plugin) {
         this.plugin = plugin;
@@ -119,6 +122,7 @@ final class VaultEconomyHook {
             }
 
             double newBalance = economy.getBalance(player);
+            topCache = null; // Invalidate top balances cache immediately after balance edits
             if (auditLog) {
                 plugin.getLogger().info("[App Economy] " + op + " " + amount + " -> "
                         + (player.getName() != null ? player.getName() : player.getUniqueId())
@@ -140,7 +144,18 @@ final class VaultEconomyHook {
         int clampedLimit = Math.max(1, Math.min(100, limit));
         int clampedScan = Math.max(clampedLimit, Math.min(5000, scanLimit));
 
-        return Bukkit.getScheduler().callSyncMethod(plugin, () -> {
+        long now = System.currentTimeMillis();
+        TopCache cached = this.topCache;
+        if (cached != null
+                && (now - cached.cachedAtMs) < TOP_CACHE_TTL_MS
+                && cached.scanLimit == clampedScan
+                && cached.limit >= clampedLimit) {
+            return cached.entries.size() <= clampedLimit
+                    ? cached.entries
+                    : new ArrayList<>(cached.entries.subList(0, clampedLimit));
+        }
+
+        List<Map<String, Object>> computed = Bukkit.getScheduler().callSyncMethod(plugin, () -> {
             Set<UUID> seen = new LinkedHashSet<>();
             List<OfflinePlayer> candidates = new ArrayList<>();
 
@@ -196,6 +211,12 @@ final class VaultEconomyHook {
             }
             return top;
         }).get(15, TimeUnit.SECONDS);
+
+        this.topCache = new TopCache(System.currentTimeMillis(), clampedLimit, clampedScan, computed);
+        return computed;
+    }
+
+    private record TopCache(long cachedAtMs, int limit, int scanLimit, List<Map<String, Object>> entries) {
     }
 
     private static double round2(double val) {

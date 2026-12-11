@@ -4,6 +4,7 @@ import '../models/luckperms_models.dart';
 import '../services/bridge_controller.dart';
 import '../theme/flclash_theme.dart';
 import 'fl_card.dart';
+import 'fl_toast.dart';
 import 'fl_controls.dart';
 
 class GroupDetailSheet extends StatefulWidget {
@@ -48,12 +49,11 @@ class _GroupDetailSheetState extends State<GroupDetailSheet> {
 
   void _snack(String msg, {bool isError = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(msg),
-        backgroundColor: isError ? Theme.of(context).colorScheme.error : null,
-      ),
-    );
+    if (isError) {
+      FlToast.error(context, msg);
+    } else {
+      FlToast.success(context, msg);
+    }
   }
 
   Future<void> _modify({

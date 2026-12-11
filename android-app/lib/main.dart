@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'pages/home_shell.dart';
 import 'services/bridge_controller.dart';
 import 'theme/flclash_theme.dart';
+import 'widgets/fl_toast.dart';
 import 'widgets/liquid_glass.dart';
 
 Future<void> main() async {
@@ -60,6 +61,9 @@ class HaiLanConnectApp extends StatelessWidget {
                   seedColor: controller.seedColor,
                   dynamicScheme: activeDarkDynamic,
                   pureBlack: controller.pureBlack,
+                ),
+                builder: (context, child) => FlToastHost(
+                  child: child ?? const SizedBox.shrink(),
                 ),
                 home: HomeShell(controller: controller),
               ),

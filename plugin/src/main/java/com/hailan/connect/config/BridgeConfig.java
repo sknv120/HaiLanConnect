@@ -17,7 +17,6 @@ public final class BridgeConfig {
     private final String bindHost;
     private final int port;
     private final String displayName;
-    private final String publicHost;
     private final String token;
     private final Set<String> ipWhitelist;
     private final boolean auditLog;
@@ -29,7 +28,6 @@ public final class BridgeConfig {
             String bindHost,
             int port,
             String displayName,
-            String publicHost,
             String token,
             Set<String> ipWhitelist,
             boolean auditLog,
@@ -40,7 +38,6 @@ public final class BridgeConfig {
         this.bindHost = bindHost;
         this.port = port;
         this.displayName = displayName;
-        this.publicHost = publicHost;
         this.token = token;
         this.ipWhitelist = Collections.unmodifiableSet(ipWhitelist);
         this.auditLog = auditLog;
@@ -65,7 +62,6 @@ public final class BridgeConfig {
         String bindHost = cfg.getString("server.bind-host", "0.0.0.0");
         int port = Math.max(1, Math.min(65535, cfg.getInt("server.port", 25580)));
         String displayName = cfg.getString("server.display-name", "Paper Server");
-        String publicHost = cfg.getString("server.public-host", "");
 
         List<String> whitelistRaw = cfg.getStringList("security.ip-whitelist");
         Set<String> whitelist = new HashSet<>();
@@ -84,7 +80,6 @@ public final class BridgeConfig {
                 bindHost,
                 port,
                 displayName,
-                publicHost == null ? "" : publicHost.trim(),
                 token.trim(),
                 whitelist,
                 auditLog,
@@ -112,10 +107,6 @@ public final class BridgeConfig {
 
     public String getDisplayName() {
         return displayName;
-    }
-
-    public String getPublicHost() {
-        return publicHost;
     }
 
     public String getToken() {

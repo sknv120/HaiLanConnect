@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
 
 import '../theme/flclash_theme.dart';
 import 'elastic_motion.dart';
@@ -658,100 +659,270 @@ class _NotchedBadgePainter extends CustomPainter {
       old.ring != ring;
 }
 
-/// FlClash v0.9.5 floating superellipse modal sheet with 28x4 drag handle pill
-/// and clean header toolbar (`title` + circular tonal close button).
+/// FlClash v0.9.5 / OriginOS 7 spring-physics floating superellipse modal sheet:
+/// - Real SpringSimulation presentation & dismiss (zero mechanical linear stop)
+/// - Interactive drag-down-to-dismiss + rubber-band upward overdrag on header
+/// - Centered 30x4 drag handle pill + circular tonal close button
 Future<T?> showFlBottomSheet<T>({
   required BuildContext context,
   required String title,
   String? subtitle,
   required WidgetBuilder builder,
 }) {
-  return showModalBottomSheet<T>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    showDragHandle: false,
-    backgroundColor: Colors.transparent,
-    elevation: 0,
-    builder: (ctx) {
-      final scheme = Theme.of(ctx).colorScheme;
-      final pageBg = FlSurfaceLevel.page.colorOf(scheme);
-      final bottomInset = MediaQuery.viewInsetsOf(ctx).bottom;
-      final safeBottom = MediaQuery.paddingOf(ctx).bottom;
+  return Navigator.of(context, rootNavigator: false).push<T>(
+    _AtomicSpringSheetRoute<T>(
+      title: title,
+      subtitle: subtitle,
+      builder: builder,
+    ),
+  );
+}
 
-      return Padding(
-        padding: EdgeInsets.only(bottom: bottomInset),
-        child: Container(
-          margin: const EdgeInsets.fromLTRB(8, 12, 8, 8),
-          decoration: ShapeDecoration(
-            color: pageBg,
-            shape: FlShape.all(34),
-            shadows: FlShadows.dock(ctx),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: FlSurfaceScope(
-            level: FlSurfaceLevel.page,
-            child: SingleChildScrollView(
-              physics: const BouncingScrollPhysics(),
-              padding: EdgeInsets.fromLTRB(20, 8, 20, math.max(20.0, safeBottom + 10.0)),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Centered 28x4 FlClash SheetDragHandle
-                  Center(
-                    child: Container(
-                      width: 30,
-                      height: 4,
-                      margin: const EdgeInsets.only(top: 2, bottom: 14),
-                      decoration: ShapeDecoration(
-                        color: scheme.onSurfaceVariant.withValues(alpha: 0.36),
-                        shape: FlShape.full,
+class _AtomicSpringSheetRoute<T> extends PopupRoute<T> {
+  final String title;
+  final String? subtitle;
+  final WidgetBuilder builder;
+
+  _AtomicSpringSheetRoute({
+    required this.title,
+    this.subtitle,
+    required this.builder,
+  });
+
+  @override
+  Color? get barrierColor => Colors.black.withValues(alpha: 0.44);
+
+  @override
+  bool get barrierDismissible => true;
+
+  @override
+  String? get barrierLabel => '关闭浮层';
+
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: 380);
+
+  @override
+  Duration get reverseTransitionDuration => const Duration(milliseconds: 220);
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) {
+    return _AtomicSheetScaffold(
+      animation: animation,
+      title: title,
+      subtitle: subtitle,
+      builder: builder,
+    );
+  }
+}
+
+class _AtomicSheetScaffold extends StatefulWidget {
+  final Animation<double> animation;
+  final String title;
+  final String? subtitle;
+  final WidgetBuilder builder;
+
+  const _AtomicSheetScaffold({
+    required this.animation,
+    required this.title,
+    this.subtitle,
+    required this.builder,
+  });
+
+  @override
+  State<_AtomicSheetScaffold> createState() => _AtomicSheetScaffoldState();
+}
+
+class _AtomicSheetScaffoldState extends State<_AtomicSheetScaffold>
+    with SingleTickerProviderStateMixin {
+  static const _snapSpring = SpringDescription(mass: 1.0, stiffness: 380.0, damping: 28.0);
+  late final AnimationController _dragOffset;
+  double _rawDrag = 0.0;
+
+  @override
+  void initState() {
+    super.initState();
+    _dragOffset = AnimationController.unbounded(vsync: this, value: 0.0);
+  }
+
+  @override
+  void dispose() {
+    _dragOffset.dispose();
+    super.dispose();
+  }
+
+  void _onDragStart(DragStartDetails _) {
+    _rawDrag = _dragOffset.value;
+    _dragOffset.stop();
+  }
+
+  void _onDragUpdate(DragUpdateDetails details) {
+    _rawDrag += details.primaryDelta ?? 0.0;
+    if (_rawDrag >= 0.0) {
+      _dragOffset.value = _rawDrag;
+    } else {
+      // OriginOS rubber-band resistance when pulling upward past rest
+      const limit = 28.0;
+      _dragOffset.value = -limit * (1.0 - 1.0 / (0.55 * (-_rawDrag) / limit + 1.0));
+    }
+  }
+
+  void _onDragEnd(DragEndDetails details) {
+    final vy = details.primaryVelocity ?? 0.0;
+    if (vy > 680.0 || _dragOffset.value > 110.0) {
+      Navigator.of(context).maybePop();
+      return;
+    }
+    _dragOffset.animateWith(
+      SpringSimulation(_snapSpring, _dragOffset.value, 0.0, vy / 600.0),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final pageBg = FlSurfaceLevel.page.colorOf(scheme);
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    final safeBottom = MediaQuery.paddingOf(context).bottom;
+    final safeTop = MediaQuery.paddingOf(context).top;
+
+    return SafeArea(
+      top: false,
+      bottom: false,
+      child: Align(
+        alignment: Alignment.bottomCenter,
+        child: Padding(
+          padding: EdgeInsets.only(top: safeTop + 24, bottom: bottomInset),
+          child: AnimatedBuilder(
+            animation: Listenable.merge([widget.animation, _dragOffset]),
+            builder: (context, child) {
+              final raw = widget.animation.value;
+              final p = widget.animation.status == AnimationStatus.reverse
+                  ? Curves.easeInCubic.transform(raw)
+                  : AtomicSpringCurve.standard.transform(raw);
+              final slideFactor = (1.0 - p);
+              final scale = (0.94 + 0.06 * p).clamp(0.92, 1.015);
+              final opacity = (raw * 1.9).clamp(0.0, 1.0);
+              return Opacity(
+                opacity: opacity,
+                child: FractionalTranslation(
+                  translation: Offset(0, slideFactor * 0.85),
+                  child: Transform.translate(
+                    offset: Offset(0, _dragOffset.value),
+                    child: Transform.scale(
+                      scale: scale,
+                      alignment: Alignment.bottomCenter,
+                      child: child,
+                    ),
+                  ),
+                ),
+              );
+            },
+            child: Material(
+              type: MaterialType.transparency,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 520),
+                child: Container(
+                  margin: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                  decoration: ShapeDecoration(
+                    color: pageBg,
+                    shape: FlShape.all(34),
+                    shadows: FlShadows.dock(context),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: FlSurfaceScope(
+                    level: FlSurfaceLevel.page,
+                    child: SingleChildScrollView(
+                      physics: const BouncingScrollPhysics(),
+                      padding: EdgeInsets.fromLTRB(
+                        20,
+                        8,
+                        20,
+                        math.max(20.0, safeBottom + 10.0),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onVerticalDragStart: _onDragStart,
+                            onVerticalDragUpdate: _onDragUpdate,
+                            onVerticalDragEnd: _onDragEnd,
+                            onVerticalDragCancel: () {
+                              _dragOffset.animateWith(
+                                SpringSimulation(_snapSpring, _dragOffset.value, 0.0, 0.0),
+                              );
+                            },
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Center(
+                                  child: Container(
+                                    width: 30,
+                                    height: 4,
+                                    margin: const EdgeInsets.only(top: 2, bottom: 14),
+                                    decoration: ShapeDecoration(
+                                      color: scheme.onSurfaceVariant.withValues(alpha: 0.36),
+                                      shape: FlShape.full,
+                                    ),
+                                  ),
+                                ),
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.center,
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(widget.title, style: FlText.title2(context)),
+                                          if (widget.subtitle != null) ...[
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              widget.subtitle!,
+                                              style: FlText.caption(context),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                                    ElasticPress(
+                                      onTap: () => Navigator.of(context).maybePop(),
+                                      maxScaleBoost: 0.12,
+                                      child: Container(
+                                        width: 34,
+                                        height: 34,
+                                        decoration: ShapeDecoration(
+                                          color: FlSurfaceLevel.card.colorOf(scheme),
+                                          shape: FlShape.full,
+                                        ),
+                                        child: Icon(
+                                          Icons.close_rounded,
+                                          size: 18,
+                                          color: scheme.onSurfaceVariant,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          widget.builder(context),
+                        ],
                       ),
                     ),
                   ),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(title, style: FlText.title2(ctx)),
-                            if (subtitle != null) ...[
-                              const SizedBox(height: 2),
-                              Text(subtitle, style: FlText.caption(ctx)),
-                            ],
-                          ],
-                        ),
-                      ),
-                      ElasticPress(
-                        onTap: () => Navigator.of(ctx).maybePop(),
-                        maxScaleBoost: 0.12,
-                        child: Container(
-                          width: 34,
-                          height: 34,
-                          decoration: ShapeDecoration(
-                            color: FlSurfaceLevel.card.colorOf(scheme),
-                            shape: FlShape.full,
-                          ),
-                          child: Icon(
-                            Icons.close_rounded,
-                            size: 18,
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  builder(ctx),
-                ],
+                ),
               ),
             ),
           ),
         ),
-      );
-    },
-  );
+      ),
+    );
+  }
 }

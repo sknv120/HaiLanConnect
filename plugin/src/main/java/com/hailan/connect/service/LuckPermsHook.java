@@ -84,6 +84,7 @@ final class LuckPermsHook {
             group.data().add(WeightNode.builder(weight).build());
             gm.saveGroup(group).join();
         }
+        luckPerms.getMessagingService().ifPresent(ms -> ms.pushUpdate());
         if (auditLog) {
             plugin.getLogger().info("[App LuckPerms] 创建权限组: " + name + " (weight=" + weight + ")");
         }
@@ -101,6 +102,7 @@ final class LuckPermsHook {
             throw new IllegalArgumentException("权限组不存在: " + name);
         }
         gm.deleteGroup(group).join();
+        luckPerms.getMessagingService().ifPresent(ms -> ms.pushUpdate());
         if (auditLog) {
             plugin.getLogger().info("[App LuckPerms] 删除权限组: " + name);
         }
@@ -167,6 +169,9 @@ final class LuckPermsHook {
             }
             case "add_parent" -> {
                 String parent = normalizeGroupName(nodeText);
+                if (parent.equalsIgnoreCase(groupName)) {
+                    throw new IllegalArgumentException("不能将权限组自身设为父级");
+                }
                 if (gm.getGroup(parent) == null && gm.loadGroup(parent).join().isEmpty()) {
                     throw new IllegalArgumentException("父级权限组不存在: " + parent);
                 }
@@ -184,6 +189,7 @@ final class LuckPermsHook {
         }
 
         gm.saveGroup(group).join();
+        luckPerms.getMessagingService().ifPresent(ms -> ms.pushUpdate());
         if (auditLog) {
             plugin.getLogger().info("[App LuckPerms] 修改权限组 " + groupName + ": " + action + " -> " + safe(nodeText));
         }

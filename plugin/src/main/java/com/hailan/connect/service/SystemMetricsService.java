@@ -1,5 +1,10 @@
 package com.hailan.connect.service;
 
+import com.google.gson.Gson;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.hailan.connect.config.BridgeConfig;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
@@ -11,8 +16,10 @@ import java.lang.management.MemoryUsage;
 import java.lang.management.OperatingSystemMXBean;
 import java.lang.management.RuntimeMXBean;
 import java.net.InetAddress;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
@@ -32,6 +39,9 @@ public final class SystemMetricsService {
     private static final int RECENT_HEATMAP_CAPACITY = 60;
     private static final int WEEKLY_ROWS = 7;
     private static final int WEEKLY_COLS = 12;
+    private static final long HEATMAP_PERSIST_INTERVAL_MS = 5L * 60L * 1000L;
+    private static final long BUCKET_TTL_MS = 6L * 24L * 3600L * 1000L;
+    private static final Gson GSON = new Gson();
 
     private final Object cpuLock = new Object();
     private long prevTotalCpuTicks = -1L;
@@ -40,9 +50,12 @@ public final class SystemMetricsService {
     private volatile double lastSystemCpuPercent = 0.0;
 
     private final Object heatmapLock = new Object();
+    private final Object persistLock = new Object();
     private final Deque<RecentHeatmapPoint> recentHeatmap = new ArrayDeque<>(RECENT_HEATMAP_CAPACITY);
     private final WeeklyBucket[] weeklyBuckets = new WeeklyBucket[WEEKLY_ROWS * WEEKLY_COLS];
+    private final Path heatmapCacheFile;
     private long lastRecordedEpochMs = 0L;
+    private long lastPersistedEpochMs = 0L;
 
     private final String hostname;
     private final long startedAtEpochMs;
@@ -52,11 +65,17 @@ public final class SystemMetricsService {
     );
 
     public SystemMetricsService() {
+        this(null);
+    }
+
+    public SystemMetricsService(Path heatmapCacheFile) {
+        this.heatmapCacheFile = heatmapCacheFile;
         this.hostname = resolveHostname();
         this.startedAtEpochMs = ManagementFactory.getRuntimeMXBean().getStartTime();
         for (int i = 0; i < weeklyBuckets.length; i++) {
             weeklyBuckets[i] = new WeeklyBucket();
         }
+        loadHeatmapCache();
         // Prime /proc/stat baseline without recording a bogus 0%-CPU boot heatmap point
         sampleSystemCpuPercent();
     }
@@ -76,6 +95,7 @@ public final class SystemMetricsService {
         ServerSnapshot snap = this.serverSnapshot;
         double loadScore = computeCompositeIntensity(cpu, ramPct, snap.tps1m, snap.mspt, snap.onlinePlayers, snap.maxPlayers);
 
+        boolean shouldPersist = false;
         synchronized (heatmapLock) {
             // Avoid duplicate samples within the same second
             if (now - lastRecordedEpochMs < 900L && !recentHeatmap.isEmpty()) {
@@ -99,6 +119,105 @@ public final class SystemMetricsService {
             int slotIdx = Math.min(WEEKLY_COLS - 1, zdt.getHour() / 2);
             WeeklyBucket bucket = weeklyBuckets[dayIdx * WEEKLY_COLS + slotIdx];
             bucket.record(now, cpu, snap.onlinePlayers, loadScore);
+
+            if (heatmapCacheFile != null && (now - lastPersistedEpochMs) >= HEATMAP_PERSIST_INTERVAL_MS) {
+                lastPersistedEpochMs = now;
+                shouldPersist = true;
+            }
+        }
+        if (shouldPersist) {
+            saveHeatmapCache();
+        }
+    }
+
+    /**
+     * Loads persisted 7-day weekly heatmap buckets across server restarts.
+     */
+    private void loadHeatmapCache() {
+        if (heatmapCacheFile == null || !Files.isRegularFile(heatmapCacheFile)) {
+            return;
+        }
+        try {
+            String raw = Files.readString(heatmapCacheFile, StandardCharsets.UTF_8);
+            JsonElement rootEl = JsonParser.parseString(raw);
+            if (rootEl == null || !rootEl.isJsonObject()) {
+                return;
+            }
+            JsonObject root = rootEl.getAsJsonObject();
+            JsonArray arr = root.getAsJsonArray("weekly");
+            if (arr == null) {
+                return;
+            }
+            long now = System.currentTimeMillis();
+            synchronized (heatmapLock) {
+                for (int i = 0; i < Math.min(arr.size(), weeklyBuckets.length); i++) {
+                    if (!arr.get(i).isJsonObject()) {
+                        continue;
+                    }
+                    JsonObject obj = arr.get(i).getAsJsonObject();
+                    long updated = obj.has("u") ? obj.get("u").getAsLong() : 0L;
+                    int samples = obj.has("n") ? obj.get("n").getAsInt() : 0;
+                    if (updated <= 0L || samples <= 0 || (now - updated) > BUCKET_TTL_MS) {
+                        continue;
+                    }
+                    double cpuSum = obj.has("c") ? obj.get("c").getAsDouble() : 0.0;
+                    double intensitySum = obj.has("i") ? obj.get("i").getAsDouble() : 0.0;
+                    int peakPlayers = obj.has("p") ? obj.get("p").getAsInt() : 0;
+                    weeklyBuckets[i].restore(updated, samples, cpuSum, intensitySum, peakPlayers);
+                }
+                lastPersistedEpochMs = now;
+            }
+        } catch (Throwable ignored) {
+            // Ignore malformed or unreadable cache file; fresh buckets will rebuild naturally
+        }
+    }
+
+    /**
+     * Atomically writes the 7-day weekly heatmap buckets to disk so history survives server restarts.
+     */
+    public void saveHeatmapCache() {
+        if (heatmapCacheFile == null) {
+            return;
+        }
+        List<Map<String, Object>> serialized = new ArrayList<>(weeklyBuckets.length);
+        long now = System.currentTimeMillis();
+        synchronized (heatmapLock) {
+            for (WeeklyBucket b : weeklyBuckets) {
+                Map<String, Object> item = new LinkedHashMap<>();
+                if (b.samples > 0 && b.lastUpdatedMs > 0L && (now - b.lastUpdatedMs) <= BUCKET_TTL_MS) {
+                    item.put("u", b.lastUpdatedMs);
+                    item.put("n", b.samples);
+                    item.put("c", round2(b.cpuSum));
+                    item.put("i", round2(b.intensitySum));
+                    item.put("p", b.peakPlayers);
+                } else {
+                    item.put("u", 0L);
+                    item.put("n", 0);
+                }
+                serialized.add(item);
+            }
+        }
+        synchronized (persistLock) {
+            try {
+                Path parent = heatmapCacheFile.getParent();
+                if (parent != null) {
+                    Files.createDirectories(parent);
+                }
+                Map<String, Object> payload = new LinkedHashMap<>();
+                payload.put("version", 1);
+                payload.put("savedAt", now);
+                payload.put("weekly", serialized);
+                String json = GSON.toJson(payload);
+                Path tmp = heatmapCacheFile.resolveSibling(heatmapCacheFile.getFileName() + ".tmp");
+                Files.writeString(tmp, json, StandardCharsets.UTF_8);
+                try {
+                    Files.move(tmp, heatmapCacheFile, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                } catch (IOException fallbackEx) {
+                    Files.move(tmp, heatmapCacheFile, StandardCopyOption.REPLACE_EXISTING);
+                }
+            } catch (Throwable ignored) {
+                // Best-effort cache write; never disrupt server shutdown or telemetry loop
+            }
         }
     }
 
@@ -537,7 +656,7 @@ public final class SystemMetricsService {
 
         void record(long nowMs, double cpu, int players, double intensity) {
             // Reset bucket if it belongs to a previous week (> 6 days old)
-            if (lastUpdatedMs > 0L && (nowMs - lastUpdatedMs) > 6L * 24L * 3600L * 1000L) {
+            if (lastUpdatedMs > 0L && (nowMs - lastUpdatedMs) > BUCKET_TTL_MS) {
                 samples = 0;
                 cpuSum = 0.0;
                 intensitySum = 0.0;
@@ -550,6 +669,14 @@ public final class SystemMetricsService {
             if (players > peakPlayers) {
                 peakPlayers = players;
             }
+        }
+
+        void restore(long updatedMs, int samples, double cpuSum, double intensitySum, int peakPlayers) {
+            this.lastUpdatedMs = updatedMs;
+            this.samples = Math.max(0, samples);
+            this.cpuSum = Math.max(0.0, cpuSum);
+            this.intensitySum = Math.max(0.0, intensitySum);
+            this.peakPlayers = Math.max(0, peakPlayers);
         }
 
         double avgCpu() {

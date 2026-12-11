@@ -64,7 +64,7 @@ class _HomeShellState extends State<HomeShell>
     _mountedTabs = List<bool>.generate(_destinations.length, (i) => i == _tabIndex);
     _switchAnim = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 220),
+      duration: const Duration(milliseconds: 320),
       value: 1.0,
     );
   }
@@ -132,18 +132,30 @@ class _HomeShellState extends State<HomeShell>
         return AnimatedBuilder(
           animation: _switchAnim,
           builder: (context, _) {
-            final t = Curves.easeInOut.transform(_switchAnim.value);
+            final raw = _switchAnim.value;
+            final springT = AtomicSpringCurve.standard.transform(raw);
+            final fadeT = Curves.easeOutCubic.transform(raw);
+            final dir = (_tabIndex >= _prevIndex) ? 1.0 : -1.0;
+            final animating = _prevIndex != _tabIndex && _switchAnim.isAnimating;
+
             return Stack(
               fit: StackFit.expand,
               children: List.generate(pages.length, (i) {
                 if (!_mountedTabs[i]) return const SizedBox.shrink();
                 final isCurrent = i == _tabIndex;
-                final isLeaving =
-                    i == _prevIndex && _prevIndex != _tabIndex && _switchAnim.isAnimating;
+                final isLeaving = i == _prevIndex && animating;
                 final visible = isCurrent || isLeaving;
                 final double opacity = isCurrent
-                    ? (_prevIndex == _tabIndex ? 1.0 : t)
-                    : (isLeaving ? (1.0 - t) : 0.0);
+                    ? (animating ? fadeT : 1.0)
+                    : (isLeaving ? (1.0 - fadeT) : 0.0);
+
+                // OriginOS 7 directional spatial glide + subtle atomic depth zoom
+                final double dx = isCurrent
+                    ? (animating ? dir * 18.0 * (1.0 - springT) : 0.0)
+                    : (isLeaving ? -dir * 12.0 * fadeT : 0.0);
+                final double scale = isCurrent
+                    ? (animating ? 0.978 + 0.022 * springT : 1.0)
+                    : (isLeaving ? 1.0 - 0.016 * fadeT : 1.0);
 
                 return Offstage(
                   offstage: !visible,
@@ -151,9 +163,15 @@ class _HomeShellState extends State<HomeShell>
                     ignoring: !isCurrent,
                     child: Opacity(
                       opacity: visible ? opacity.clamp(0.0, 1.0) : 0.0,
-                      child: TickerMode(
-                        enabled: isCurrent,
-                        child: pages[i],
+                      child: Transform(
+                        alignment: Alignment.center,
+                        transform: Matrix4.identity()
+                          ..translateByDouble(dx, 0.0, 0.0, 1.0)
+                          ..scaleByDouble(scale, scale, 1.0, 1.0),
+                        child: TickerMode(
+                          enabled: isCurrent,
+                          child: pages[i],
+                        ),
                       ),
                     ),
                   ),

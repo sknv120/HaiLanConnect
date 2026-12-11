@@ -8,6 +8,7 @@ import '../widgets/elastic_motion.dart';
 import '../widgets/fl_card.dart';
 import '../widgets/fl_controls.dart';
 import '../widgets/fl_navigation_dock.dart';
+import '../widgets/fl_toast.dart';
 
 /// Opens the ultra-clean 3-field FlClash floating sheet to add or edit a Paper server:
 /// Address + Port + Auth Token (from `plugins/HaiLanConnect/config.yml`).
@@ -26,9 +27,7 @@ Future<void> showServerConnectSheet(
   if (saved != null) {
     await controller.saveProfile(saved, selectAfterSave: true);
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('已保存并连接 ${saved.name} (${saved.endpointLabel})')),
-      );
+      FlToast.success(context, '已保存并连接 ${saved.name} (${saved.endpointLabel})');
     }
   }
 }
@@ -399,22 +398,14 @@ class ProfilesSettingsPage extends StatelessWidget {
       final overview = await api.fetchOverview();
       sw.stop();
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              '连接成功 (${sw.elapsedMilliseconds}ms) · ${overview.server.name} · TPS ${overview.server.tps1m.toStringAsFixed(1)}',
-            ),
-          ),
+        FlToast.success(
+          context,
+          '连接成功 (${sw.elapsedMilliseconds}ms) · ${overview.server.name} · TPS ${overview.server.tps1m.toStringAsFixed(1)}',
         );
       }
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('测试失败: $e'),
-            backgroundColor: Theme.of(context).colorScheme.error,
-          ),
-        );
+        FlToast.error(context, '测试失败: $e');
       }
     }
   }
@@ -747,7 +738,7 @@ class ProfilesSettingsPage extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.all(16),
               child: Text(
-                'HaiLanConnect v1.2.1 · Liquid Glass Edition\n配合 Paper 1.21.x 插件 HaiLanConnect 使用，实时监控 VPS CPU / 内存 / 负载热力图 / 运行时长与 TPS，并集成 Vault 经济、LuckPerms 权限组、玩家控制与流式控制台。',
+                'HaiLanConnect v1.3.0 · Liquid Glass & Atomic Motion\n配合 Paper 1.21.x 插件 HaiLanConnect 使用，实时监控 VPS CPU / 内存 / 负载热力图 / 运行时长与 TPS，并集成 Vault 经济、LuckPerms 权限组、玩家控制与流式控制台。',
                 style: FlText.footnote(context).copyWith(height: 1.55),
               ),
             ),

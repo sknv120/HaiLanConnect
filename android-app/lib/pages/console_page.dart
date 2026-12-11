@@ -7,6 +7,7 @@ import '../widgets/elastic_motion.dart';
 import '../widgets/fl_card.dart';
 import '../widgets/fl_controls.dart';
 import '../widgets/fl_navigation_dock.dart';
+import '../widgets/fl_toast.dart';
 import '../widgets/liquid_glass.dart';
 
 class ConsolePage extends StatefulWidget {
@@ -68,18 +69,11 @@ class _ConsolePageState extends State<ConsolePage> {
         _cmdCtrl.clear();
       }
       if (mounted && msg.isNotEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(msg), duration: const Duration(seconds: 2)),
-        );
+        FlToast.success(context, msg);
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(e.toString()),
-            backgroundColor: Theme.of(context).colorScheme.error,
-          ),
-        );
+        FlToast.error(context, e.toString());
       }
     } finally {
       if (mounted) setState(() => _sending = false);

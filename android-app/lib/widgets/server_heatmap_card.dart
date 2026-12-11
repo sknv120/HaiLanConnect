@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../models/system_metrics.dart';
 import '../theme/flclash_theme.dart';
+import 'elastic_motion.dart';
 import 'fl_card.dart';
 import 'fl_controls.dart';
 
@@ -27,12 +28,31 @@ class ServerHeatmapCard extends StatefulWidget {
   State<ServerHeatmapCard> createState() => _ServerHeatmapCardState();
 }
 
-class _ServerHeatmapCardState extends State<ServerHeatmapCard> {
+class _ServerHeatmapCardState extends State<ServerHeatmapCard>
+    with SingleTickerProviderStateMixin {
   static const _dayLabels = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
   static const _shortDays = ['一', '', '三', '', '五', '', '日'];
+  static final _popSpring = SpringDescription.withDampingRatio(
+    mass: 1.0,
+    stiffness: 420.0,
+    ratio: 0.56,
+  );
 
+  late final SpringDriver _cellPop;
   int _mode = 0; // 0: 7日活跃, 1: 实时负载
   int? _selectedIndex;
+
+  @override
+  void initState() {
+    super.initState();
+    _cellPop = SpringDriver(this, 0.0);
+  }
+
+  @override
+  void dispose() {
+    _cellPop.dispose();
+    super.dispose();
+  }
 
   List<Color> _buildRamp(ColorScheme scheme) {
     final isDark = scheme.brightness == Brightness.dark;
@@ -277,23 +297,34 @@ class _ServerHeatmapCardState extends State<ServerHeatmapCard> {
                               final r = (dy / stepY).floor().clamp(0, rows - 1);
                               final idx = r * cols + c;
                               HapticFeedback.selectionClick();
+                              final nextSel = _selectedIndex == idx ? null : idx;
                               setState(() {
-                                _selectedIndex = _selectedIndex == idx ? null : idx;
+                                _selectedIndex = nextSel;
                               });
+                              if (nextSel != null) {
+                                _cellPop.snapTo(0.0);
+                                _cellPop.springTo(1.0, _popSpring, initialVelocity: 4.5);
+                              } else {
+                                _cellPop.springTo(0.0, _popSpring);
+                              }
                             },
                             child: RepaintBoundary(
-                              child: CustomPaint(
-                                size: Size(gridW, gridH),
-                                painter: _HeatmapGridPainter(
-                                  rows: rows,
-                                  cols: cols,
-                                  gap: gap,
-                                  values: values,
-                                  alertFlags: alertFlags,
-                                  ramp: ramp,
-                                  alertColor: status.warn,
-                                  selectedIndex: _selectedIndex,
-                                  selectionRingColor: scheme.onSurface,
+                              child: AnimatedBuilder(
+                                animation: _cellPop,
+                                builder: (context, _) => CustomPaint(
+                                  size: Size(gridW, gridH),
+                                  painter: _HeatmapGridPainter(
+                                    rows: rows,
+                                    cols: cols,
+                                    gap: gap,
+                                    values: values,
+                                    alertFlags: alertFlags,
+                                    ramp: ramp,
+                                    alertColor: status.warn,
+                                    selectedIndex: _selectedIndex,
+                                    selectionPop: _cellPop.value,
+                                    selectionRingColor: scheme.onSurface,
+                                  ),
                                 ),
                               ),
                             ),
@@ -375,6 +406,7 @@ class _HeatmapGridPainter extends CustomPainter {
   final List<Color> ramp;
   final Color alertColor;
   final int? selectedIndex;
+  final double selectionPop;
   final Color selectionRingColor;
 
   const _HeatmapGridPainter({
@@ -386,6 +418,7 @@ class _HeatmapGridPainter extends CustomPainter {
     required this.ramp,
     required this.alertColor,
     required this.selectedIndex,
+    required this.selectionPop,
     required this.selectionRingColor,
   });
 
@@ -418,11 +451,14 @@ class _HeatmapGridPainter extends CustomPainter {
         canvas.drawRRect(RRect.fromRectAndRadius(rect, radius), paint);
 
         if (selectedIndex == idx) {
+          final inflate = (selectionPop - 0.5).clamp(0.0, 1.0) * 1.6;
+          final activeRect = rect.inflate(inflate);
+          canvas.drawRRect(RRect.fromRectAndRadius(activeRect, radius), paint);
           canvas.drawRRect(
-            RRect.fromRectAndRadius(rect.deflate(0.9), radius),
+            RRect.fromRectAndRadius(activeRect.deflate(0.8), radius),
             Paint()
               ..style = PaintingStyle.stroke
-              ..strokeWidth = 1.8
+              ..strokeWidth = 1.9
               ..color = selectionRingColor
               ..isAntiAlias = true,
           );
@@ -437,6 +473,7 @@ class _HeatmapGridPainter extends CustomPainter {
       old.cols != cols ||
       old.gap != gap ||
       old.selectedIndex != selectedIndex ||
+      old.selectionPop != selectionPop ||
       old.selectionRingColor != selectionRingColor ||
       old.alertColor != alertColor ||
       !listEquals(old.values, values) ||

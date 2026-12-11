@@ -10,6 +10,7 @@ import '../widgets/elastic_motion.dart';
 import '../widgets/fl_card.dart';
 import '../widgets/fl_controls.dart';
 import '../widgets/fl_navigation_dock.dart';
+import '../widgets/fl_toast.dart';
 import '../widgets/group_detail_sheet.dart';
 import '../widgets/player_detail_sheet.dart';
 
@@ -24,6 +25,7 @@ class PlayersPage extends StatefulWidget {
 
 class _PlayersPageState extends State<PlayersPage> {
   int _section = 0; // 0: Players, 1: Economy, 2: LuckPerms, 3: Bans
+  int _prevSection = 0;
   String _searchQuery = '';
   final TextEditingController _searchCtrl = TextEditingController();
 
@@ -88,12 +90,7 @@ class _PlayersPageState extends State<PlayersPage> {
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(e.toString()),
-          backgroundColor: Theme.of(context).colorScheme.error,
-        ),
-      );
+      FlToast.error(context, e.toString());
     }
   }
 
@@ -140,18 +137,11 @@ class _PlayersPageState extends State<PlayersPage> {
       );
       await widget.controller.refreshLuckPermsGroups(silent: true);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('已创建权限组 ${nameCtrl.text.trim()}')),
-        );
+        FlToast.success(context, '已创建权限组 ${nameCtrl.text.trim()}');
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(e.toString()),
-            backgroundColor: Theme.of(context).colorScheme.error,
-          ),
-        );
+        FlToast.error(context, e.toString());
       }
     }
   }
@@ -166,16 +156,11 @@ class _PlayersPageState extends State<PlayersPage> {
       );
       await widget.controller.refreshPlayers(silent: true);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+        FlToast.success(context, msg);
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(e.toString()),
-            backgroundColor: Theme.of(context).colorScheme.error,
-          ),
-        );
+        FlToast.error(context, e.toString());
       }
     }
   }
@@ -209,7 +194,10 @@ class _PlayersPageState extends State<PlayersPage> {
             ],
             selected: _section,
             onChanged: (next) {
-              setState(() => _section = next);
+              setState(() {
+                _prevSection = _section;
+                _section = next;
+              });
               _refreshCurrentSection(silent: false);
             },
           ),
@@ -313,21 +301,29 @@ class _PlayersPageState extends State<PlayersPage> {
             ),
           ],
 
-          // Smooth section transition
+          // OriginOS 7 directional Atomic Spring section transition
           AnimatedSwitcher(
-            duration: const Duration(milliseconds: 200),
-            switchInCurve: Curves.easeOutCubic,
-            switchOutCurve: Curves.easeIn,
-            transitionBuilder: (child, anim) => FadeTransition(
-              opacity: anim,
-              child: SlideTransition(
-                position: Tween<Offset>(
-                  begin: const Offset(0, 0.02),
-                  end: Offset.zero,
-                ).animate(anim),
-                child: child,
-              ),
-            ),
+            duration: const Duration(milliseconds: 300),
+            switchInCurve: AtomicSpringCurve.standard,
+            switchOutCurve: Curves.easeInCubic,
+            transitionBuilder: (child, anim) {
+              final dir = _section >= _prevSection ? 1.0 : -1.0;
+              final isIncoming = child.key == ValueKey<int>(_section);
+              final slideDir = isIncoming ? dir : -dir;
+              return FadeTransition(
+                opacity: anim,
+                child: SlideTransition(
+                  position: Tween<Offset>(
+                    begin: Offset(slideDir * 0.045, 0),
+                    end: Offset.zero,
+                  ).animate(anim),
+                  child: ScaleTransition(
+                    scale: Tween<double>(begin: 0.982, end: 1.0).animate(anim),
+                    child: child,
+                  ),
+                ),
+              );
+            },
             child: KeyedSubtree(
               key: ValueKey<int>(_section),
               child: switch (_section) {

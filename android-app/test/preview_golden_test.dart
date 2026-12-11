@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hailan_connect/pages/home_shell.dart';
 import 'package:hailan_connect/services/bridge_controller.dart';
 import 'package:hailan_connect/theme/flclash_theme.dart';
+import 'package:hailan_connect/widgets/fl_toast.dart';
 import 'package:hailan_connect/widgets/liquid_glass.dart';
 
 File? _findMaterialIconsFont() {
@@ -96,7 +97,7 @@ Future<void> _loadRealFonts() async {
 /// Pumps an initial start frame (so Tickers record elapsed == 0) followed by stepped
 /// frames so SpringDriver, MetricLineChart, and post-frame scroll animations settle
 /// cleanly without hanging on infinite repeating BreathingDot animations.
-Future<void> _settleFrames(WidgetTester tester, {int steps = 7}) async {
+Future<void> _settleFrames(WidgetTester tester, {int steps = 8}) async {
   await tester.pump();
   for (int i = 0; i < steps; i++) {
     await tester.pump(const Duration(milliseconds: 90));
@@ -123,6 +124,9 @@ Widget _buildPreviewFrame({
         brightness: Brightness.dark,
         seedColor: controller.seedColor,
         pureBlack: false,
+      ),
+      builder: (context, child) => FlToastHost(
+        child: child ?? const SizedBox.shrink(),
       ),
       home: HomeShell(
         key: ValueKey<String>('preview_${brightness.name}_$tab'),
@@ -238,7 +242,22 @@ void main() {
         matchesGoldenFile('previews/08_connect_sheet_dark.png'),
       );
       Navigator.of(tester.element(find.text('连接服务器').first)).pop();
-      await _settleFrames(tester, steps: 5);
+      await _settleFrames(tester, steps: 6);
+
+      // 9. Top Atomic Pill Toast over Dashboard (proving bottom Liquid Glass dock stays 100% clear)
+      await tester.pumpWidget(
+        _buildPreviewFrame(controller: controller, brightness: Brightness.dark, tab: 0),
+      );
+      await _settleFrames(tester, steps: 8);
+      final dashCtx = tester.element(find.byType(HomeShell));
+      FlToast.success(dashCtx, '已连接 海蓝生存服 (21ms) · 热力图历史已同步');
+      await _settleFrames(tester, steps: 6);
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('previews/09_atomic_toast_dark.png'),
+      );
+      FlToastHost.maybeOf(dashCtx)?.dismiss();
+      await _settleFrames(tester, steps: 4);
 
       // Unmount widget tree cleanly before tearDown disposes controller
       await tester.pumpWidget(const SizedBox.shrink());

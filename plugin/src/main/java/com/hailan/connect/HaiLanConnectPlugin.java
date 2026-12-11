@@ -59,7 +59,9 @@ public final class HaiLanConnectPlugin extends JavaPlugin implements Listener {
 
     private void startBridge() {
         this.bridgeConfig = BridgeConfig.load(this);
-        this.metricsService = new SystemMetricsService();
+        this.metricsService = new SystemMetricsService(
+                getDataFolder().toPath().resolve("heatmap-cache.json")
+        );
         this.economyService = new EconomyService(this);
         this.luckPermsService = new LuckPermsService(this);
         this.playerService = new PlayerService(this, economyService, luckPermsService);
@@ -150,6 +152,10 @@ public final class HaiLanConnectPlugin extends JavaPlugin implements Listener {
         if (metricsPushTask != null) {
             metricsPushTask.cancel();
             metricsPushTask = null;
+        }
+        if (metricsService != null) {
+            metricsService.saveHeatmapCache();
+            metricsService = null;
         }
         if (consoleService != null) {
             consoleService.stop();
