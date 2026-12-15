@@ -17,7 +17,12 @@ import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
@@ -25,12 +30,42 @@ import java.util.regex.Pattern;
 public final class ConsoleService {
 
     private static final String APPENDER_NAME = "HaiLanConnectConsoleAppender";
+    private static final long DEFAULT_COMMAND_TIMEOUT_MS = 10_000L;
+    private static final int CMD_STATE_QUEUED = 0;
+    private static final int CMD_STATE_RUNNING = 1;
+    private static final int CMD_STATE_CANCELLED = 2;
     private static final Pattern ANSI_PATTERN = Pattern.compile("\u001B\\[[;\\d]*[ -/]*[@-~]");
     private static final Pattern MC_COLOR_PATTERN = Pattern.compile("§[0-9a-fk-orxA-FK-ORX]");
+
+    @FunctionalInterface
+    interface SyncScheduler {
+        Future<Boolean> callSync(Callable<Boolean> task);
+    }
+
+    @FunctionalInterface
+    interface CommandExecutor {
+        boolean execute(String command);
+    }
+
+    public static final class CommandTimeoutException extends Exception {
+        private final boolean startedExecution;
+
+        public CommandTimeoutException(boolean startedExecution, String message) {
+            super(message);
+            this.startedExecution = startedExecution;
+        }
+
+        public boolean hasStartedExecution() {
+            return startedExecution;
+        }
+    }
 
     private final JavaPlugin plugin;
     private final int maxHistory;
     private final List<String> secretTokens;
+    private final SyncScheduler syncScheduler;
+    private final CommandExecutor commandExecutor;
+    private final long commandTimeoutMs;
     private final Deque<ConsoleEntry> history = new ArrayDeque<>();
     private final AtomicLong sequence = new AtomicLong(0L);
     private volatile Consumer<ConsoleEntry> liveListener;
@@ -41,8 +76,29 @@ public final class ConsoleService {
     }
 
     public ConsoleService(JavaPlugin plugin, int maxHistory, Collection<String> secretTokens) {
+        this(
+                plugin,
+                maxHistory,
+                secretTokens,
+                task -> Bukkit.getScheduler().callSyncMethod(plugin, task),
+                cmd -> Bukkit.dispatchCommand(Bukkit.getConsoleSender(), cmd),
+                DEFAULT_COMMAND_TIMEOUT_MS
+        );
+    }
+
+    ConsoleService(
+            JavaPlugin plugin,
+            int maxHistory,
+            Collection<String> secretTokens,
+            SyncScheduler syncScheduler,
+            CommandExecutor commandExecutor,
+            long commandTimeoutMs
+    ) {
         this.plugin = plugin;
         this.maxHistory = Math.max(50, maxHistory);
+        this.syncScheduler = syncScheduler;
+        this.commandExecutor = commandExecutor;
+        this.commandTimeoutMs = Math.max(50L, commandTimeoutMs);
         List<String> normalized = new ArrayList<>();
         if (secretTokens != null) {
             for (String s : secretTokens) {
@@ -175,14 +231,46 @@ public final class ConsoleService {
         }
 
         final String finalCommand = command;
-        Boolean dispatched = Bukkit.getScheduler().callSyncMethod(plugin, () -> {
-            if (auditLog) {
+        AtomicInteger state = new AtomicInteger(CMD_STATE_QUEUED);
+        Future<Boolean> future = syncScheduler.callSync(() -> {
+            if (!state.compareAndSet(CMD_STATE_QUEUED, CMD_STATE_RUNNING)) {
+                // Task timed out while queued before reaching the main thread; abort safely
+                return Boolean.FALSE;
+            }
+            if (auditLog && plugin != null) {
                 plugin.getLogger().info("[App Console] 执行指令: /" + redactSecrets(finalCommand));
             }
-            return Bukkit.dispatchCommand(Bukkit.getConsoleSender(), finalCommand);
-        }).get(10, TimeUnit.SECONDS);
+            return commandExecutor.execute(finalCommand);
+        });
 
-        return Boolean.TRUE.equals(dispatched);
+        try {
+            Boolean dispatched = future.get(commandTimeoutMs, TimeUnit.MILLISECONDS);
+            return Boolean.TRUE.equals(dispatched);
+        } catch (TimeoutException te) {
+            boolean cancelledBeforeRun = state.compareAndSet(CMD_STATE_QUEUED, CMD_STATE_CANCELLED);
+            future.cancel(false);
+            long sec = Math.max(1L, Math.round(commandTimeoutMs / 1000.0));
+            if (cancelledBeforeRun) {
+                throw new CommandTimeoutException(
+                        false,
+                        "服务端主线程繁忙，指令排队超过 " + sec + " 秒已自动取消（未执行）"
+                );
+            }
+            throw new CommandTimeoutException(
+                    true,
+                    "指令已进入主线程执行但超过 " + sec + " 秒未返回，最终结果未知，请查看控制台日志确认后再决定是否重试"
+            );
+        } catch (InterruptedException ie) {
+            state.compareAndSet(CMD_STATE_QUEUED, CMD_STATE_CANCELLED);
+            future.cancel(false);
+            Thread.currentThread().interrupt();
+            throw ie;
+        } catch (ExecutionException ee) {
+            if (ee.getCause() instanceof Exception ex) {
+                throw ex;
+            }
+            throw ee;
+        }
     }
 
     public static String stripFormatting(String input) {

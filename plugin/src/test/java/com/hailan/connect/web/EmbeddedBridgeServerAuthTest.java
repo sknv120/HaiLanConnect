@@ -17,12 +17,19 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.WebSocket;
 import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.security.cert.X509Certificate;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Logger;
 
@@ -279,6 +286,151 @@ class EmbeddedBridgeServerAuthTest {
             assertTrue(resp.body().contains("\"role\":\"admin\""));
             assertNotNull(seenCert.get(), "Client must receive server TLS certificate");
             assertEquals(bundle.sha256Fingerprint(), TlsContextFactory.computeSha256Fingerprint(seenCert.get()));
+        } finally {
+            server.stop();
+        }
+    }
+
+    @Test
+    void enforcesHttpConcurrencyBackpressureAndAuthenticatedRateLimit() throws Exception {
+        BridgeConfig cfg = buildConfig(false, Set.of());
+        SystemMetricsService metrics = new SystemMetricsService(null);
+        ConsoleService console = mock(ConsoleService.class);
+        PlayerService playerService = mock(PlayerService.class);
+        EconomyService economy = mock(EconomyService.class);
+        LuckPermsService lp = mock(LuckPermsService.class);
+
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        when(playerService.getWhitelistOverview()).thenAnswer(inv -> {
+            entered.countDown();
+            release.await(5, TimeUnit.SECONDS);
+            return Map.of("enabled", true, "enforced", false, "count", 0, "players", List.of());
+        });
+
+        BridgeHttpHandler handler = new BridgeHttpHandler(
+                "1.0.2", cfg, metrics, console, playerService, economy, lp
+        );
+        // Limit concurrency to 1 in-flight request and 3 authenticated requests/min
+        EmbeddedBridgeServer server = new EmbeddedBridgeServer(
+                "1.0.2", cfg, null, handler, metrics, console, economy, lp, null,
+                1, 3, 4, 8, 10
+        );
+        server.start(0);
+        HttpClient client = HttpClient.newHttpClient();
+        String base = "http://127.0.0.1:" + server.getBoundPort();
+
+        try {
+            // 1. Concurrency backpressure: 1st request holds the sole permit; 2nd immediately gets 503
+            CompletableFuture<HttpResponse<String>> slowReq = client.sendAsync(
+                    HttpRequest.newBuilder(URI.create(base + "/api/v1/whitelist"))
+                            .header("Authorization", "Bearer " + ADMIN_TOKEN).GET().build(),
+                    HttpResponse.BodyHandlers.ofString()
+            );
+            assertTrue(entered.await(3, TimeUnit.SECONDS), "First request must enter handler");
+
+            HttpResponse<String> rejectedBusy = client.send(
+                    HttpRequest.newBuilder(URI.create(base + "/api/v1/auth/me"))
+                            .header("Authorization", "Bearer " + ADMIN_TOKEN).GET().build(),
+                    HttpResponse.BodyHandlers.ofString()
+            );
+            assertEquals(503, rejectedBusy.statusCode(), "Exceeding global HTTP concurrency must return 503");
+
+            release.countDown();
+            assertEquals(200, slowReq.get(5, TimeUnit.SECONDS).statusCode());
+
+            // 2. Authenticated rate limit: 3 requests total allowed in window (req1 + req2 + req3), 4th gets 429
+            HttpResponse<String> req3 = client.send(
+                    HttpRequest.newBuilder(URI.create(base + "/api/v1/auth/me"))
+                            .header("Authorization", "Bearer " + ADMIN_TOKEN).GET().build(),
+                    HttpResponse.BodyHandlers.ofString()
+            );
+            assertEquals(200, req3.statusCode());
+
+            HttpResponse<String> req4 = client.send(
+                    HttpRequest.newBuilder(URI.create(base + "/api/v1/auth/me"))
+                            .header("Authorization", "Bearer " + ADMIN_TOKEN).GET().build(),
+                    HttpResponse.BodyHandlers.ofString()
+            );
+            assertEquals(429, req4.statusCode(), "Exceeding authenticated request budget must return 429");
+        } finally {
+            release.countDown();
+            server.stop();
+        }
+    }
+
+    @Test
+    void preservesStrictFifoOrderForWebSocketCommandsPerConnection() throws Exception {
+        BridgeConfig cfg = buildConfig(false, Set.of());
+        SystemMetricsService metrics = new SystemMetricsService(null);
+        ConsoleService console = mock(ConsoleService.class);
+        PlayerService playerService = mock(PlayerService.class);
+        EconomyService economy = mock(EconomyService.class);
+        LuckPermsService lp = mock(LuckPermsService.class);
+        when(console.getHistory(anyInt())).thenReturn(List.of());
+
+        List<String> executedOrder = Collections.synchronizedList(new ArrayList<>());
+        when(console.dispatchCommand(anyString(), anyBoolean())).thenAnswer(inv -> {
+            String cmd = inv.getArgument(0);
+            // Make earlier commands take LONGER so concurrent unordered execution would scramble order
+            if ("cmd-1".equals(cmd)) {
+                Thread.sleep(140L);
+            } else if ("cmd-2".equals(cmd)) {
+                Thread.sleep(70L);
+            } else {
+                Thread.sleep(10L);
+            }
+            executedOrder.add(cmd);
+            return true;
+        });
+
+        BridgeHttpHandler handler = new BridgeHttpHandler(
+                "1.0.2", cfg, metrics, console, playerService, economy, lp
+        );
+        EmbeddedBridgeServer server = new EmbeddedBridgeServer(
+                "1.0.2", cfg, null, handler, metrics, console, economy, lp, null
+        );
+        server.start(0);
+
+        List<String> acks = Collections.synchronizedList(new ArrayList<>());
+        CountDownLatch ackLatch = new CountDownLatch(3);
+        CountDownLatch pongLatch = new CountDownLatch(1);
+        StringBuilder frameBuf = new StringBuilder();
+
+        try {
+            WebSocket ws = HttpClient.newHttpClient().newWebSocketBuilder()
+                    .header("Authorization", "Bearer " + ADMIN_TOKEN)
+                    .buildAsync(URI.create("ws://127.0.0.1:" + server.getBoundPort() + "/ws"), new WebSocket.Listener() {
+                        @Override
+                        public CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
+                            frameBuf.append(data);
+                            if (last) {
+                                String msg = frameBuf.toString();
+                                frameBuf.setLength(0);
+                                if (msg.contains("\"type\":\"command_ack\"")) {
+                                    acks.add(msg);
+                                    ackLatch.countDown();
+                                } else if (msg.contains("\"type\":\"pong\"")) {
+                                    pongLatch.countDown();
+                                }
+                            }
+                            webSocket.request(1);
+                            return null;
+                        }
+                    })
+                    .get(5, TimeUnit.SECONDS);
+
+            ws.sendText("{\"type\":\"command\",\"command\":\"cmd-1\"}", true).join();
+            ws.sendText("{\"type\":\"command\",\"command\":\"cmd-2\"}", true).join();
+            ws.sendText("{\"type\":\"command\",\"command\":\"cmd-3\"}", true).join();
+            ws.sendText("{\"type\":\"ping\"}", true).join();
+
+            assertTrue(pongLatch.await(3, TimeUnit.SECONDS), "Ping must bypass command queue and reply pong");
+            assertTrue(ackLatch.await(5, TimeUnit.SECONDS), "All 3 commands must finish and emit ack");
+            assertEquals(List.of("cmd-1", "cmd-2", "cmd-3"), executedOrder, "WS commands must run strictly FIFO");
+            assertEquals(3, acks.size());
+
+            ws.sendClose(WebSocket.NORMAL_CLOSURE, "done").join();
         } finally {
             server.stop();
         }

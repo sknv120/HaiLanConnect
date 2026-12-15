@@ -76,4 +76,41 @@ class WhitelistAndHandlerTest {
         // Missing toggle params returns 400
         assertEquals(400, handler.handle("POST", "/api/v1/whitelist/toggle", Map.of(), "{}", mod).getCode());
     }
+
+    @Test
+    void redactsInternalExceptionDetailsOn500AndMapsTimeoutTo504() throws Exception {
+        BridgeConfig cfg = new BridgeConfig(
+                "127.0.0.1", 25580, "TestNode", false, "auto",
+                "certs/a.p12", "certs/c.pem", "certs/k.pem",
+                "admin-secret-12345678", List.of(), Set.of(), false, 2, 300, 300
+        );
+        SystemMetricsService metrics = mock(SystemMetricsService.class);
+        ConsoleService console = mock(ConsoleService.class);
+        PlayerService playerService = mock(PlayerService.class);
+        EconomyService economy = mock(EconomyService.class);
+        LuckPermsService lp = mock(LuckPermsService.class);
+
+        when(console.redactSecrets(anyString())).thenAnswer(inv -> inv.getArgument(0));
+        when(playerService.getWhitelistOverview()).thenThrow(
+                new RuntimeException("SQLite error at /var/lib/mc/secret.db table users")
+        );
+        when(console.dispatchCommand("tps", false)).thenThrow(
+                new ConsoleService.CommandTimeoutException(false, "服务端主线程繁忙，指令排队超过 10 秒已自动取消（未执行）")
+        );
+
+        BridgeHttpHandler handler = new BridgeHttpHandler(
+                "1.0.2", cfg, metrics, console, playerService, economy, lp
+        );
+        BridgeConfig.TokenEntry admin = new BridgeConfig.TokenEntry("a1", "admin-secret-12345678", BridgeConfig.Role.ADMIN);
+
+        ApiResponse err500 = handler.handle("GET", "/api/v1/whitelist", Map.of(), "", admin);
+        assertEquals(500, err500.getCode());
+        assertFalse(err500.getMessage().contains("secret.db"), "Internal file paths must never leak to HTTP client");
+        assertFalse(err500.getMessage().contains("SQLite"), "Internal exception details must never leak to HTTP client");
+        assertTrue(err500.getMessage().contains("错误编号:"));
+
+        ApiResponse err504 = handler.handle("POST", "/api/v1/console/command", Map.of(), "{\"command\":\"tps\"}", admin);
+        assertEquals(504, err504.getCode());
+        assertTrue(err504.getMessage().contains("已自动取消"));
+    }
 }

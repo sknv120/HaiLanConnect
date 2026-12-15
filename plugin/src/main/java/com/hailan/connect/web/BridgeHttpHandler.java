@@ -18,6 +18,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.TimeoutException;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 public final class BridgeHttpHandler {
 
@@ -30,6 +34,7 @@ public final class BridgeHttpHandler {
     private final EconomyService economyService;
     private final LuckPermsService luckPermsService;
     private final BanService banService;
+    private final Logger logger;
 
     public BridgeHttpHandler(
             String pluginVersion,
@@ -40,7 +45,7 @@ public final class BridgeHttpHandler {
             EconomyService economyService,
             LuckPermsService luckPermsService
     ) {
-        this(pluginVersion, config, metricsService, consoleService, playerService, economyService, luckPermsService, null);
+        this(pluginVersion, config, metricsService, consoleService, playerService, economyService, luckPermsService, null, null);
     }
 
     public BridgeHttpHandler(
@@ -53,6 +58,20 @@ public final class BridgeHttpHandler {
             LuckPermsService luckPermsService,
             BanService banService
     ) {
+        this(pluginVersion, config, metricsService, consoleService, playerService, economyService, luckPermsService, banService, null);
+    }
+
+    public BridgeHttpHandler(
+            String pluginVersion,
+            BridgeConfig config,
+            SystemMetricsService metricsService,
+            ConsoleService consoleService,
+            PlayerService playerService,
+            EconomyService economyService,
+            LuckPermsService luckPermsService,
+            BanService banService,
+            Logger logger
+    ) {
         this.pluginVersion = pluginVersion;
         this.config = config;
         this.metricsService = metricsService;
@@ -61,6 +80,7 @@ public final class BridgeHttpHandler {
         this.economyService = economyService;
         this.luckPermsService = luckPermsService;
         this.banService = banService;
+        this.logger = logger != null ? logger : Logger.getLogger("HaiLanConnect");
     }
 
     public Gson getGson() {
@@ -301,6 +321,10 @@ public final class BridgeHttpHandler {
             return ApiResponse.error(400, e.getMessage());
         } catch (IllegalStateException e) {
             return ApiResponse.error(503, e.getMessage());
+        } catch (ConsoleService.CommandTimeoutException e) {
+            return ApiResponse.error(504, e.getMessage());
+        } catch (TimeoutException e) {
+            return ApiResponse.error(504, "服务端主线程响应超时，请稍后重试");
         } catch (Exception e) {
             Throwable cause = e.getCause() != null ? e.getCause() : e;
             if (cause instanceof IllegalArgumentException) {
@@ -309,7 +333,17 @@ public final class BridgeHttpHandler {
             if (cause instanceof IllegalStateException) {
                 return ApiResponse.error(503, cause.getMessage());
             }
-            return ApiResponse.error(500, "服务端内部错误: " + cause.getMessage());
+            if (cause instanceof ConsoleService.CommandTimeoutException) {
+                return ApiResponse.error(504, cause.getMessage());
+            }
+            if (cause instanceof TimeoutException) {
+                return ApiResponse.error(504, "服务端主线程响应超时，请稍后重试");
+            }
+            String errorId = UUID.randomUUID().toString().substring(0, 8);
+            String rawMsg = cause.getMessage() != null ? cause.getMessage() : cause.getClass().getSimpleName();
+            String safeLogMsg = consoleService != null ? consoleService.redactSecrets(rawMsg) : rawMsg;
+            logger.log(Level.SEVERE, "[HaiLanConnect Error " + errorId + "] " + method + " " + path + " -> " + safeLogMsg, cause);
+            return ApiResponse.error(500, "服务端内部错误（错误编号: " + errorId + "，请查看服务端控制台日志）");
         }
     }
 

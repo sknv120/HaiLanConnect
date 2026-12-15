@@ -102,7 +102,8 @@ public final class HaiLanConnectPlugin extends JavaPlugin implements Listener {
                 playerService,
                 economyService,
                 luckPermsService,
-                banService
+                banService,
+                getLogger()
         );
 
         this.webServer = new EmbeddedBridgeServer(

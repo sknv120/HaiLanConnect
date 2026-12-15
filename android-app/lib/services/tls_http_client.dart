@@ -52,16 +52,29 @@ String computeCertSha256Fingerprint(X509Certificate cert) {
   return buf.toString();
 }
 
-/// Creates a `dart:io` [HttpClient] that accepts system-trusted CAs AND any certificate
-/// matching [profile.certFingerprint], rejecting unknown certificates while capturing
-/// their SHA-256 fingerprint for interactive TOFU pinning.
+/// Creates a `dart:io` [HttpClient] with strict separation between two trust modes:
+///
+/// 1. **Pinned TOFU mode** (`profile.certFingerprint` is set):
+///    Uses an empty [SecurityContext] (`withTrustedRoots: false`) so *every* TLS
+///    handshake—even against certificates signed by a system-trusted CA—is forced
+///    through `badCertificateCallback` and accepted **only** when its leaf SHA-256
+///    fingerprint matches [profile.certFingerprint].
+/// 2. **System CA + First-Use TOFU mode** (`profile.certFingerprint` is empty):
+///    Uses the platform's trusted root store (or [systemTrustContext] in tests)
+///    so valid CA-signed certificates (e.g. Let's Encrypt / reverse proxy) succeed
+///    directly, while self-signed/unknown certificates are rejected and surfaced
+///    via [onUntrustedCert] for interactive TOFU pinning.
 HttpClient createPinnedHttpClient(
   ServerProfile profile, {
   Duration timeout = const Duration(seconds: 12),
   void Function(UntrustedCertificateException)? onUntrustedCert,
+  SecurityContext? systemTrustContext,
 }) {
   final expected = ServerProfile.normalizeFingerprint(profile.certFingerprint);
-  final client = HttpClient()..connectionTimeout = timeout;
+  final HttpClient client = expected != null
+      ? HttpClient(context: SecurityContext(withTrustedRoots: false))
+      : HttpClient(context: systemTrustContext);
+  client.connectionTimeout = timeout;
 
   client.badCertificateCallback = (X509Certificate cert, String host, int port) {
     final actual = computeCertSha256Fingerprint(cert);
@@ -90,12 +103,14 @@ IOClient createPinnedIoClient(
   ServerProfile profile, {
   Duration timeout = const Duration(seconds: 12),
   void Function(UntrustedCertificateException)? onUntrustedCert,
+  SecurityContext? systemTrustContext,
 }) {
   return IOClient(
     createPinnedHttpClient(
       profile,
       timeout: timeout,
       onUntrustedCert: onUntrustedCert,
+      systemTrustContext: systemTrustContext,
     ),
   );
 }

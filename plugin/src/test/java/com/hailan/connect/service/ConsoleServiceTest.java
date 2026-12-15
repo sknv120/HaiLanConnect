@@ -4,6 +4,14 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -47,5 +55,74 @@ class ConsoleServiceTest {
         List<Map<String, Object>> recent5 = service.getHistory(5);
         assertEquals(5, recent5.size());
         assertEquals("line-71", recent5.get(0).get("message"));
+    }
+
+    @Test
+    void queuedCommandTimeoutCancelsExecutionSoItNeverRunsLate() throws Exception {
+        AtomicInteger executedCount = new AtomicInteger(0);
+        AtomicReference<Callable<Boolean>> queuedTask = new AtomicReference<>();
+
+        ConsoleService service = new ConsoleService(
+                null,
+                50,
+                List.of(),
+                task -> {
+                    queuedTask.set(task);
+                    return new CompletableFuture<>();
+                },
+                cmd -> {
+                    executedCount.incrementAndGet();
+                    return true;
+                },
+                120L
+        );
+
+        ConsoleService.CommandTimeoutException ex = assertThrows(
+                ConsoleService.CommandTimeoutException.class,
+                () -> service.dispatchCommand("whitelist on", false)
+        );
+        assertFalse(ex.hasStartedExecution(), "Queued timeout must report startedExecution=false");
+        assertTrue(ex.getMessage().contains("已自动取消"));
+
+        // Even if Bukkit Scheduler invokes the queued task later after lag clears, it MUST NOT execute!
+        assertNotNull(queuedTask.get());
+        assertEquals(Boolean.FALSE, queuedTask.get().call());
+        assertEquals(0, executedCount.get(), "Cancelled command must never execute late");
+    }
+
+    @Test
+    void runningCommandTimeoutDistinguishesUnknownOutcome() throws Exception {
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        ExecutorService mainThreadSim = Executors.newSingleThreadExecutor();
+        try {
+            ConsoleService service = new ConsoleService(
+                    null,
+                    50,
+                    List.of(),
+                    mainThreadSim::submit,
+                    cmd -> {
+                        entered.countDown();
+                        try {
+                            release.await(5, TimeUnit.SECONDS);
+                        } catch (InterruptedException ignored) {
+                            Thread.currentThread().interrupt();
+                        }
+                        return true;
+                    },
+                    120L
+            );
+
+            ConsoleService.CommandTimeoutException ex = assertThrows(
+                    ConsoleService.CommandTimeoutException.class,
+                    () -> service.dispatchCommand("save-all", false)
+            );
+            assertTrue(entered.await(2, TimeUnit.SECONDS));
+            assertTrue(ex.hasStartedExecution(), "In-flight timeout must report startedExecution=true");
+            assertTrue(ex.getMessage().contains("结果未知"));
+        } finally {
+            release.countDown();
+            mainThreadSim.shutdownNow();
+        }
     }
 }

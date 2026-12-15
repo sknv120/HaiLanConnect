@@ -46,6 +46,8 @@ import io.netty.util.AttributeKey;
 import io.netty.util.CharsetUtil;
 
 import java.net.InetSocketAddress;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -53,11 +55,17 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.Semaphore;
 
 public final class EmbeddedBridgeServer {
 
     private static final AttributeKey<BridgeConfig.TokenEntry> ATTR_AUTH_ENTRY =
             AttributeKey.valueOf("hailan_auth_entry");
+    private static final AttributeKey<WsSerialQueue> ATTR_WS_QUEUE =
+            AttributeKey.valueOf("hailan_ws_queue");
+    private static final AttributeKey<RequestWindowCounter> ATTR_WS_CMD_RATE =
+            AttributeKey.valueOf("hailan_ws_cmd_rate");
 
     private final String pluginVersion;
     private final BridgeConfig config;
@@ -76,9 +84,24 @@ public final class EmbeddedBridgeServer {
     private static final int AUTH_TRACKER_HARD_CAP = 4096;
     private static final long AUTH_PRUNE_INTERVAL_MS = 5_000L;
 
+    private static final int DEFAULT_MAX_CONCURRENT_HTTP = 32;
+    private static final int DEFAULT_MAX_AUTH_REQUESTS_PER_MINUTE = 180;
+    private static final int DEFAULT_MAX_WS_CONNECTIONS = 32;
+    private static final int DEFAULT_MAX_WS_PENDING_COMMANDS = 32;
+    private static final int DEFAULT_MAX_WS_COMMANDS_PER_MINUTE = 60;
+    private static final int MAX_WS_TEXT_FRAME_BYTES = 64 * 1024;
+
+    private final int maxAuthRequestsPerMinute;
+    private final int maxWsConnections;
+    private final int maxWsPendingCommands;
+    private final int maxWsCommandsPerMinute;
+
     private final Set<Channel> wsChannels = ConcurrentHashMap.newKeySet();
     private final Map<String, AuthFailureTracker> authFailures = new ConcurrentHashMap<>();
+    private final Map<String, RequestWindowCounter> authRequestRates = new ConcurrentHashMap<>();
     private volatile long lastAuthPruneMs = 0L;
+    private volatile long lastRatePruneMs = 0L;
+    private final Semaphore httpConcurrencyPermits;
     private final ExecutorService workerExecutor = Executors.newVirtualThreadPerTaskExecutor();
 
     private EventLoopGroup bossGroup;
@@ -109,6 +132,40 @@ public final class EmbeddedBridgeServer {
             LuckPermsService luckPermsService,
             BanService banService
     ) {
+        this(
+                pluginVersion,
+                config,
+                tlsBundle,
+                httpHandler,
+                metricsService,
+                consoleService,
+                economyService,
+                luckPermsService,
+                banService,
+                DEFAULT_MAX_CONCURRENT_HTTP,
+                DEFAULT_MAX_AUTH_REQUESTS_PER_MINUTE,
+                DEFAULT_MAX_WS_CONNECTIONS,
+                DEFAULT_MAX_WS_PENDING_COMMANDS,
+                DEFAULT_MAX_WS_COMMANDS_PER_MINUTE
+        );
+    }
+
+    EmbeddedBridgeServer(
+            String pluginVersion,
+            BridgeConfig config,
+            TlsContextFactory.TlsBundle tlsBundle,
+            BridgeHttpHandler httpHandler,
+            SystemMetricsService metricsService,
+            ConsoleService consoleService,
+            EconomyService economyService,
+            LuckPermsService luckPermsService,
+            BanService banService,
+            int maxConcurrentHttp,
+            int maxAuthRequestsPerMinute,
+            int maxWsConnections,
+            int maxWsPendingCommands,
+            int maxWsCommandsPerMinute
+    ) {
         this.pluginVersion = pluginVersion;
         this.config = config;
         this.tlsBundle = tlsBundle;
@@ -118,6 +175,11 @@ public final class EmbeddedBridgeServer {
         this.economyService = economyService;
         this.luckPermsService = luckPermsService;
         this.banService = banService;
+        this.httpConcurrencyPermits = new Semaphore(Math.max(1, maxConcurrentHttp));
+        this.maxAuthRequestsPerMinute = Math.max(1, maxAuthRequestsPerMinute);
+        this.maxWsConnections = Math.max(1, maxWsConnections);
+        this.maxWsPendingCommands = Math.max(1, maxWsPendingCommands);
+        this.maxWsCommandsPerMinute = Math.max(1, maxWsCommandsPerMinute);
     }
 
     public void start() throws InterruptedException {
@@ -163,6 +225,7 @@ public final class EmbeddedBridgeServer {
 
     public void stop() {
         for (Channel ch : wsChannels) {
+            closeChannelQueue(ch);
             if (ch.isActive()) {
                 ch.writeAndFlush(new CloseWebSocketFrame()).addListener(ChannelFutureListener.CLOSE);
             }
@@ -290,6 +353,123 @@ public final class EmbeddedBridgeServer {
         }
     }
 
+    private static final class RequestWindowCounter {
+        long windowStartMs;
+        int count;
+
+        RequestWindowCounter(long windowStartMs) {
+            this.windowStartMs = windowStartMs;
+        }
+
+        synchronized boolean tryConsume(long nowMs, long windowMs, int maxRequests) {
+            if (nowMs - windowStartMs >= windowMs) {
+                windowStartMs = nowMs;
+                count = 0;
+            }
+            if (count >= maxRequests) {
+                return false;
+            }
+            count++;
+            return true;
+        }
+
+        synchronized boolean isExpired(long nowMs, long windowMs) {
+            return (nowMs - windowStartMs) >= windowMs;
+        }
+    }
+
+    private boolean allowAuthenticatedRequest(String key) {
+        if (key == null || key.isEmpty()) {
+            return true;
+        }
+        long now = System.currentTimeMillis();
+        if (authRequestRates.size() > AUTH_TRACKER_PRUNE_THRESHOLD
+                && (now - lastRatePruneMs) >= AUTH_PRUNE_INTERVAL_MS) {
+            lastRatePruneMs = now;
+            authRequestRates.entrySet().removeIf(e -> e.getValue().isExpired(now, AUTH_WINDOW_MS));
+        }
+        if (authRequestRates.size() >= AUTH_TRACKER_HARD_CAP && !authRequestRates.containsKey(key)) {
+            return false;
+        }
+        RequestWindowCounter counter = authRequestRates.computeIfAbsent(key, k -> new RequestWindowCounter(now));
+        return counter.tryConsume(now, AUTH_WINDOW_MS, maxAuthRequestsPerMinute);
+    }
+
+    private static void closeChannelQueue(Channel channel) {
+        if (channel == null) {
+            return;
+        }
+        WsSerialQueue queue = channel.attr(ATTR_WS_QUEUE).getAndSet(null);
+        if (queue != null) {
+            queue.close();
+        }
+    }
+
+    /**
+     * Bounded per-connection FIFO serial executor backed by {@link #workerExecutor}.
+     * Guarantees strict command ordering for a single WebSocket client while keeping
+     * different clients concurrent and rejecting overload cleanly.
+     */
+    private final class WsSerialQueue {
+        private final int maxPending;
+        private final Deque<Runnable> pending = new ArrayDeque<>();
+        private boolean draining = false;
+        private boolean closed = false;
+
+        WsSerialQueue(int maxPending) {
+            this.maxPending = maxPending;
+        }
+
+        boolean enqueue(Runnable task) {
+            boolean shouldStartDrain = false;
+            synchronized (this) {
+                if (closed || pending.size() >= maxPending) {
+                    return false;
+                }
+                pending.addLast(task);
+                if (!draining) {
+                    draining = true;
+                    shouldStartDrain = true;
+                }
+            }
+            if (shouldStartDrain) {
+                try {
+                    workerExecutor.execute(this::drainLoop);
+                } catch (RejectedExecutionException rex) {
+                    synchronized (this) {
+                        draining = false;
+                        pending.clear();
+                    }
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private void drainLoop() {
+            while (true) {
+                Runnable next;
+                synchronized (this) {
+                    if (closed || pending.isEmpty()) {
+                        draining = false;
+                        return;
+                    }
+                    next = pending.removeFirst();
+                }
+                try {
+                    next.run();
+                } catch (Throwable ignored) {
+                    // Never allow one task failure to halt the per-connection serial queue
+                }
+            }
+        }
+
+        synchronized void close() {
+            closed = true;
+            pending.clear();
+        }
+    }
+
     private BridgeConfig.TokenEntry authenticate(FullHttpRequest req) {
         String provided = extractToken(req);
         return config.authenticate(provided);
@@ -395,6 +575,10 @@ public final class EmbeddedBridgeServer {
                     return;
                 }
                 clearAuthFailure(remoteIp);
+                if (getConnectedClientCount() >= maxWsConnections) {
+                    sendJsonResponse(ctx, ApiResponse.error(503, "已达到最大 WebSocket 连接数上限"), false);
+                    return;
+                }
                 String host = req.headers().get(HttpHeaderNames.HOST);
                 String wsScheme = tlsBundle != null ? "wss://" : "ws://";
                 String wsUrl = wsScheme + (host != null ? host : "localhost") + req.uri();
@@ -407,6 +591,8 @@ public final class EmbeddedBridgeServer {
                 handshaker.handshake(ctx.channel(), req).addListener((ChannelFutureListener) future -> {
                     if (future.isSuccess()) {
                         ctx.channel().attr(ATTR_AUTH_ENTRY).set(authEntry);
+                        ctx.channel().attr(ATTR_WS_QUEUE).set(new WsSerialQueue(maxWsPendingCommands));
+                        ctx.channel().attr(ATTR_WS_CMD_RATE).set(new RequestWindowCounter(System.currentTimeMillis()));
                         wsChannels.add(ctx.channel());
                         workerExecutor.execute(() -> {
                             try {
@@ -449,26 +635,47 @@ public final class EmbeddedBridgeServer {
                     return;
                 }
                 clearAuthFailure(remoteIp);
+                String rateKey = authEntry.id() + "@" + remoteIp;
+                if (!allowAuthenticatedRequest(rateKey)) {
+                    sendJsonResponse(ctx, ApiResponse.error(429, "请求过于频繁，请稍后再试"), false);
+                    return;
+                }
             }
 
             String method = req.method().name();
             String body = req.content().toString(CharsetUtil.UTF_8);
             final BridgeConfig.TokenEntry finalAuth = authEntry;
 
+            // Enforce bounded global concurrency backpressure without ever blocking the Netty EventLoop
+            if (!httpConcurrencyPermits.tryAcquire()) {
+                sendJsonResponse(ctx, ApiResponse.error(503, "服务端当前并发请求繁忙，请稍后再试"), false);
+                return;
+            }
+
             // Offload business logic so Netty EventLoop never blocks on Paper main-thread sync calls
-            workerExecutor.execute(() -> {
-                ApiResponse apiResponse = httpHandler.handle(method, path, query, body, finalAuth);
-                ctx.executor().execute(() -> {
-                    if (ctx.channel().isActive()) {
-                        sendJsonResponse(ctx, apiResponse, keepAlive);
+            try {
+                workerExecutor.execute(() -> {
+                    try {
+                        ApiResponse apiResponse = httpHandler.handle(method, path, query, body, finalAuth);
+                        ctx.executor().execute(() -> {
+                            if (ctx.channel().isActive()) {
+                                sendJsonResponse(ctx, apiResponse, keepAlive);
+                            }
+                        });
+                    } finally {
+                        httpConcurrencyPermits.release();
                     }
                 });
-            });
+            } catch (RejectedExecutionException rex) {
+                httpConcurrencyPermits.release();
+                sendJsonResponse(ctx, ApiResponse.error(503, "服务端正在关闭或繁忙，请稍后再试"), false);
+            }
         }
 
         private void handleWebSocketFrame(ChannelHandlerContext ctx, WebSocketFrame frame) {
             if (frame instanceof CloseWebSocketFrame closeFrame) {
                 wsChannels.remove(ctx.channel());
+                closeChannelQueue(ctx.channel());
                 if (handshaker != null) {
                     handshaker.close(ctx.channel(), closeFrame.retain());
                 } else {
@@ -481,12 +688,15 @@ public final class EmbeddedBridgeServer {
                 return;
             }
             if (frame instanceof TextWebSocketFrame textFrame) {
+                if (textFrame.content().readableBytes() > MAX_WS_TEXT_FRAME_BYTES) {
+                    return;
+                }
                 String payload = textFrame.text();
-                workerExecutor.execute(() -> handleIncomingWsMessage(ctx.channel(), payload));
+                dispatchIncomingWsMessage(ctx.channel(), payload);
             }
         }
 
-        private void handleIncomingWsMessage(Channel channel, String payload) {
+        private void dispatchIncomingWsMessage(Channel channel, String payload) {
             try {
                 JsonElement el = JsonParser.parseString(payload);
                 if (el == null || !el.isJsonObject()) {
@@ -495,29 +705,33 @@ public final class EmbeddedBridgeServer {
                 JsonObject obj = el.getAsJsonObject();
                 String type = obj.has("type") ? obj.get("type").getAsString() : "";
                 if ("ping".equalsIgnoreCase(type)) {
+                    // Heartbeat bypasses command queue so latency checks stay accurate during long commands
                     if (channel.isActive()) {
                         channel.writeAndFlush(new TextWebSocketFrame(
                                 encodeWsEnvelope("pong", Map.of("ts", System.currentTimeMillis()))
                         ));
                     }
-                } else if ("command".equalsIgnoreCase(type) && obj.has("command")) {
+                    return;
+                }
+                if ("command".equalsIgnoreCase(type) && obj.has("command")) {
                     String cmd = obj.get("command").getAsString();
                     BridgeConfig.TokenEntry auth = channel.attr(ATTR_AUTH_ENTRY).get();
                     if (auth == null || !auth.role().canExecuteConsole()) {
-                        if (channel.isActive()) {
-                            Map<String, Object> ack = new LinkedHashMap<>();
-                            ack.put("command", cmd);
-                            ack.put("executed", false);
-                            ack.put("error", "权限不足：仅管理员密钥允许执行控制台指令");
-                            channel.writeAndFlush(new TextWebSocketFrame(encodeWsEnvelope("command_ack", ack)));
-                        }
+                        sendWsCommandAck(channel, cmd, false, "forbidden", "权限不足：仅管理员密钥允许执行控制台指令");
                         return;
                     }
-                    boolean ok = consoleService.dispatchCommand(cmd, config.isAuditLog());
-                    if (channel.isActive()) {
-                        channel.writeAndFlush(new TextWebSocketFrame(
-                                encodeWsEnvelope("command_ack", Map.of("command", cmd, "executed", ok))
-                        ));
+                    RequestWindowCounter cmdRate = channel.attr(ATTR_WS_CMD_RATE).get();
+                    if (cmdRate != null && !cmdRate.tryConsume(System.currentTimeMillis(), AUTH_WINDOW_MS, maxWsCommandsPerMinute)) {
+                        sendWsCommandAck(channel, cmd, false, "rate_limited", "控制台指令发送过于频繁，请稍后再试");
+                        return;
+                    }
+                    WsSerialQueue queue = channel.attr(ATTR_WS_QUEUE).get();
+                    if (queue == null) {
+                        return;
+                    }
+                    boolean accepted = queue.enqueue(() -> executeWsCommand(channel, cmd));
+                    if (!accepted) {
+                        sendWsCommandAck(channel, cmd, false, "queue_full", "待执行指令队列已满，请稍后再试");
                     }
                 }
             } catch (Throwable ignored) {
@@ -525,15 +739,48 @@ public final class EmbeddedBridgeServer {
             }
         }
 
+        private void executeWsCommand(Channel channel, String cmd) {
+            if (!channel.isActive()) {
+                return;
+            }
+            try {
+                boolean ok = consoleService.dispatchCommand(cmd, config.isAuditLog());
+                sendWsCommandAck(channel, cmd, ok, ok ? "ok" : "unknown_command", null);
+            } catch (ConsoleService.CommandTimeoutException timeoutEx) {
+                String status = timeoutEx.hasStartedExecution() ? "timeout_unknown" : "timeout_cancelled";
+                sendWsCommandAck(channel, cmd, false, status, timeoutEx.getMessage());
+            } catch (IllegalArgumentException badArg) {
+                sendWsCommandAck(channel, cmd, false, "invalid", badArg.getMessage());
+            } catch (Throwable ignored) {
+                sendWsCommandAck(channel, cmd, false, "error", "控制台指令执行异常，请查看服务端日志");
+            }
+        }
+
+        private void sendWsCommandAck(Channel channel, String cmd, boolean executed, String status, String error) {
+            if (!channel.isActive()) {
+                return;
+            }
+            Map<String, Object> ack = new LinkedHashMap<>();
+            ack.put("command", cmd);
+            ack.put("executed", executed);
+            ack.put("status", status);
+            if (error != null && !error.isEmpty()) {
+                ack.put("error", error);
+            }
+            channel.writeAndFlush(new TextWebSocketFrame(encodeWsEnvelope("command_ack", ack)));
+        }
+
         @Override
         public void channelInactive(ChannelHandlerContext ctx) throws Exception {
             wsChannels.remove(ctx.channel());
+            closeChannelQueue(ctx.channel());
             super.channelInactive(ctx);
         }
 
         @Override
         public void exceptionCaught(ChannelHandlerContext ctx, Throwable cause) {
             wsChannels.remove(ctx.channel());
+            closeChannelQueue(ctx.channel());
             ctx.close();
         }
     }
