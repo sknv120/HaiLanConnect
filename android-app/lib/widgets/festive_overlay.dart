@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
@@ -24,18 +25,18 @@ class FestiveBurstRequest {
   });
 }
 
-class _DockShakeRequest {
+class FestiveDockShakeRequest {
   final double normalizedX;
   final double strength;
 
-  const _DockShakeRequest(this.normalizedX, this.strength);
+  const FestiveDockShakeRequest(this.normalizedX, this.strength);
 }
 
-class _PointerSignal {
+class FestivePointerSignal {
   final Offset position;
   final bool isMove;
 
-  const _PointerSignal(this.position, this.isMove);
+  const FestivePointerSignal(this.position, this.isMove);
 }
 
 /// Coordinates interactive festive bursts, passive pointer melt/brush signals,
@@ -43,8 +44,8 @@ class _PointerSignal {
 /// without triggering full widget tree rebuilds.
 class FestiveEffectController extends ChangeNotifier {
   final List<FestiveBurstRequest> _pendingBursts = [];
-  final List<_DockShakeRequest> _pendingShakes = [];
-  final List<_PointerSignal> _pendingPointers = [];
+  final List<FestiveDockShakeRequest> _pendingShakes = [];
+  final List<FestivePointerSignal> _pendingPointers = [];
 
   /// Revision counter bumped whenever user resets/clears snow from Settings.
   final ValueNotifier<int> clearSnowRevision = ValueNotifier<int>(0);
@@ -87,7 +88,7 @@ class FestiveEffectController extends ChangeNotifier {
   }
 
   void shakeDockSnow({required double normalizedX, double strength = 0.65}) {
-    _pendingShakes.add(_DockShakeRequest(normalizedX, strength));
+    _pendingShakes.add(FestiveDockShakeRequest(normalizedX, strength));
     notifyListeners();
   }
 
@@ -99,7 +100,7 @@ class FestiveEffectController extends ChangeNotifier {
   }
 
   void onPointerDown(PointerDownEvent event) {
-    _pendingPointers.add(_PointerSignal(event.localPosition, false));
+    _pendingPointers.add(FestivePointerSignal(event.localPosition, false));
     notifyListeners();
   }
 
@@ -107,7 +108,7 @@ class FestiveEffectController extends ChangeNotifier {
     final now = DateTime.now();
     if (now.difference(_lastMoveSignal).inMilliseconds < 22) return;
     _lastMoveSignal = now;
-    _pendingPointers.add(_PointerSignal(event.localPosition, true));
+    _pendingPointers.add(FestivePointerSignal(event.localPosition, true));
     notifyListeners();
   }
 
@@ -122,16 +123,16 @@ class FestiveEffectController extends ChangeNotifier {
     return copy;
   }
 
-  List<_DockShakeRequest> takePendingShakes() {
+  List<FestiveDockShakeRequest> takePendingShakes() {
     if (_pendingShakes.isEmpty) return const [];
-    final copy = List<_DockShakeRequest>.from(_pendingShakes);
+    final copy = List<FestiveDockShakeRequest>.from(_pendingShakes);
     _pendingShakes.clear();
     return copy;
   }
 
-  List<_PointerSignal> takePendingPointers() {
+  List<FestivePointerSignal> takePendingPointers() {
     if (_pendingPointers.isEmpty) return const [];
-    final copy = List<_PointerSignal>.from(_pendingPointers);
+    final copy = List<FestivePointerSignal>.from(_pendingPointers);
     _pendingPointers.clear();
     return copy;
   }

@@ -3,7 +3,6 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
 import '../../services/festive_service.dart';
-import 'festive_quality.dart';
 
 class _DecorParticle {
   double nx;
@@ -470,15 +469,14 @@ class OtherHolidaysScene {
             const [0.0, 0.45, 1.0],
           );
         canvas.drawCircle(moonCenter, moonR * 2.5, paint);
-        paint
-          ..shader = ui.Gradient.radial(
-            moonCenter + Offset(-moonR * 0.25, -moonR * 0.25),
-            moonR * 1.2,
-            [
-              const Color(0xFFFFFBEB).withValues(alpha: isDark ? 0.85 : 0.72),
-              const Color(0xFFFDE68A).withValues(alpha: isDark ? 0.65 : 0.50),
-            ],
-          );
+        paint.shader = ui.Gradient.radial(
+          moonCenter + Offset(-moonR * 0.25, -moonR * 0.25),
+          moonR * 1.2,
+          [
+            const Color(0xFFFFFBEB).withValues(alpha: isDark ? 0.85 : 0.72),
+            const Color(0xFFFDE68A).withValues(alpha: isDark ? 0.65 : 0.50),
+          ],
+        );
         canvas.drawCircle(moonCenter, moonR, paint);
         paint.shader = null;
         break;
