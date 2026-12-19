@@ -91,10 +91,6 @@ void main() {
 
   float effectiveDensity = density * edgeMask * (1.0 - melt * 0.96);
   float alpha = clamp(effectiveDensity * opacity, 0.0, 0.94);
-  if (alpha <= 0.004) {
-    fragColor = vec4(0.0);
-    return;
-  }
 
   // Multi-phase delicate crystal facet glints
   float phaseA = sin(timeSec * 1.15 + order * 37.0 + uv.x * 19.0);
@@ -113,5 +109,6 @@ void main() {
   baseColor += uIceWhite.rgb * (sparkle * 0.42 + meltRim * 0.26);
   baseColor = clamp(baseColor, vec3(0.0), vec3(1.0));
 
-  fragColor = vec4(baseColor * alpha, alpha);
+  float outAlpha = alpha * step(0.004, alpha);
+  fragColor = vec4(baseColor * outAlpha, outAlpha);
 }

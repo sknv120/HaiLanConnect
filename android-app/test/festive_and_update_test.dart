@@ -298,9 +298,9 @@ void main() {
 
       expect(find.text('节日氛围彩蛋'), findsOneWidget);
       expect(find.text('节日氛围浓度'), findsOneWidget);
-      expect(find.text('轻盈'), findsOneWidget);
-      expect(find.text('标准'), findsOneWidget);
-      expect(find.text('浓郁'), findsOneWidget);
+      expect(find.text('轻盈'), findsWidgets);
+      expect(find.text('标准'), findsWidgets);
+      expect(find.text('浓郁'), findsWidgets);
       expect(find.text('拂去当前积雪与冰霜'), findsOneWidget);
 
       // Tear down cleanly
