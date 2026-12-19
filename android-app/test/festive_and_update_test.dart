@@ -36,6 +36,20 @@ const _sampleReleaseJson = '''
 }
 ''';
 
+class _FakePlatformUpdater extends PlatformUpdater {
+  const _FakePlatformUpdater();
+
+  @override
+  Future<({String versionName, int versionCode})?> getAppVersion() async =>
+      (versionName: '1.0.3', versionCode: 6);
+
+  @override
+  Future<String?> getUpdateCacheDir() async => null;
+
+  @override
+  Future<bool> openUrl(String url) async => true;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -142,97 +156,101 @@ void main() {
     });
   });
 
-  testWidgets('FestiveOverlay and UpdateSheet render cleanly and support interactive actions', (tester) async {
-    tester.view.devicePixelRatio = 2.0;
-    tester.view.physicalSize = const Size(412 * 2.0, 915 * 2.0);
-    addTearDown(() {
-      tester.view.resetPhysicalSize();
-      tester.view.resetDevicePixelRatio();
-    });
+  testWidgets(
+    'FestiveOverlay and UpdateSheet render cleanly and support interactive actions',
+    (tester) async {
+      tester.view.devicePixelRatio = 2.0;
+      tester.view.physicalSize = const Size(412 * 2.0, 915 * 2.0);
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
 
-    SharedPreferences.setMockInitialValues({});
-    final svc = UpdateService(
-      fetchTextOverride: (_) async => jsonEncode(jsonDecode(_sampleReleaseJson)),
-    );
-    final ctrl = BridgeController(
-      tokenStorage: InMemoryTokenStorage(),
-      updateService: svc,
-      nowProvider: () => DateTime(2026, 12, 19),
-    );
-    addTearDown(ctrl.dispose);
+      SharedPreferences.setMockInitialValues({});
+      final svc = UpdateService(
+        platformUpdater: const _FakePlatformUpdater(),
+        fetchTextOverride: (_) async => jsonEncode(jsonDecode(_sampleReleaseJson)),
+      );
+      final ctrl = BridgeController(
+        tokenStorage: InMemoryTokenStorage(),
+        updateService: svc,
+        nowProvider: () => DateTime(2026, 12, 19),
+      );
+      addTearDown(ctrl.dispose);
 
-    await ctrl.initialize(autoConnect: false);
-    ctrl.appVersion = '1.0.3';
-    ctrl.connectedPluginVersion = '1.0.3';
-    final res = await ctrl.checkForUpdates(silent: false);
-    expect(res, isNotNull);
+      ctrl.appVersion = '1.0.3';
+      ctrl.connectedPluginVersion = '1.0.3';
+      final res = await tester.runAsync(() => ctrl.checkForUpdates(silent: false));
+      expect(res, isNotNull);
 
-    final effectCtrl = FestiveEffectController();
-    addTearDown(effectCtrl.dispose);
+      final effectCtrl = FestiveEffectController();
+      addTearDown(effectCtrl.dispose);
 
-    late BuildContext capturedCtx;
-    await tester.pumpWidget(
-      LiquidGlassScope(
-        enabled: false,
-        highQuality: false,
-        child: MaterialApp(
-          theme: FlClashTheme.buildTheme(
-            brightness: Brightness.light,
-            seedColor: ctrl.seedColor,
-          ),
-          builder: (context, child) => FlToastHost(child: child ?? const SizedBox.shrink()),
-          home: Scaffold(
-            body: Stack(
-              children: [
-                Builder(
-                  builder: (ctx) {
-                    capturedCtx = ctx;
-                    return const Center(child: Text('Host'));
-                  },
-                ),
-                Positioned.fill(
-                  child: FestiveOverlay(
-                    holiday: ctrl.activeHoliday,
-                    enabled: true,
-                    accentGlowActive: false,
-                    controller: effectCtrl,
+      late BuildContext capturedCtx;
+      await tester.pumpWidget(
+        LiquidGlassScope(
+          enabled: false,
+          highQuality: false,
+          child: MaterialApp(
+            theme: FlClashTheme.buildTheme(
+              brightness: Brightness.light,
+              seedColor: ctrl.seedColor,
+            ),
+            builder: (context, child) => FlToastHost(child: child ?? const SizedBox.shrink()),
+            home: Scaffold(
+              body: Stack(
+                children: [
+                  Builder(
+                    builder: (ctx) {
+                      capturedCtx = ctx;
+                      return const Center(child: Text('Host'));
+                    },
                   ),
-                ),
-              ],
+                  Positioned.fill(
+                    child: FestiveOverlay(
+                      holiday: ctrl.activeHoliday,
+                      enabled: true,
+                      accentGlowActive: false,
+                      controller: effectCtrl,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
-      ),
-    );
+      );
 
-    effectCtrl.triggerBurst(normalizedOrigin: const Offset(0.5, 0.3), count: 24);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 120));
-    expect(find.byType(FestiveOverlay), findsOneWidget);
+      effectCtrl.triggerBurst(normalizedOrigin: const Offset(0.5, 0.3), count: 24);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(find.byType(FestiveOverlay), findsOneWidget);
 
-    // Open update sheet and verify dual-target comparison & controls
-    showUpdateSheet(capturedCtx, controller: ctrl, result: res!);
-    for (int i = 0; i < 6; i++) {
-      await tester.pump(const Duration(milliseconds: 90));
-    }
+      // Open update sheet and verify dual-target comparison & controls
+      showUpdateSheet(capturedCtx, controller: ctrl, result: res!);
+      for (int i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 90));
+      }
 
-    expect(find.text('发现新版本 v1.0.5'), findsOneWidget);
-    expect(find.text('Android 客户端'), findsOneWidget);
-    expect(find.text('Paper 服务端插件'), findsOneWidget);
-    expect(find.text('浏览器下载 APK'), findsOneWidget);
-    expect(find.text('复制插件 JAR 链接'), findsOneWidget);
-    expect(find.text('忽略此版本提醒'), findsOneWidget);
+      expect(find.text('发现新版本 v1.0.5'), findsOneWidget);
+      expect(find.text('Android 客户端'), findsOneWidget);
+      expect(find.text('Paper 服务端插件'), findsOneWidget);
+      expect(find.text('浏览器下载 APK'), findsOneWidget);
+      expect(find.text('复制插件 JAR 链接'), findsOneWidget);
+      expect(find.text('忽略此版本提醒'), findsOneWidget);
 
-    // Dismiss sheet & unmount cleanly so repeating festive ticker tears down
-    await tester.ensureVisible(find.text('忽略此版本提醒'));
-    await tester.pump(const Duration(milliseconds: 90));
-    await tester.tap(find.text('忽略此版本提醒'));
-    for (int i = 0; i < 6; i++) {
-      await tester.pump(const Duration(milliseconds: 90));
-    }
-    expect(ctrl.ignoredUpdateVersion, '1.0.5');
+      // Dismiss sheet & unmount cleanly so repeating festive ticker tears down
+      await tester.tap(find.text('忽略此版本提醒'));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      for (int i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 90));
+      }
+      expect(ctrl.ignoredUpdateVersion, '1.0.5');
 
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump();
-  });
+      FlToastHost.maybeOf(capturedCtx)?.dismiss();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    },
+    timeout: const Timeout(Duration(seconds: 30)),
+  );
 }

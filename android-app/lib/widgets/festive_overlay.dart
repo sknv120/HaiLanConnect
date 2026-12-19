@@ -9,33 +9,33 @@ import 'elastic_motion.dart';
 import 'fl_card.dart';
 import 'fl_controls.dart';
 
-class _BurstRequest {
+class FestiveBurstRequest {
   final Offset? normalizedOrigin;
   final int count;
 
-  const _BurstRequest({this.normalizedOrigin, this.count = 32});
+  const FestiveBurstRequest({this.normalizedOrigin, this.count = 32});
 }
 
 /// Coordinates interactive festive bursts and brief wind flurries across pages
 /// without triggering full widget rebuilds.
 class FestiveEffectController extends ChangeNotifier {
-  final List<_BurstRequest> _pending = [];
+  final List<FestiveBurstRequest> _pending = [];
   double _boostRequest = 0.0;
   int _tapCounter = 0;
 
   int nextTapIndex() => _tapCounter++;
 
   void triggerBurst({Offset? normalizedOrigin, int count = 34, bool boost = true}) {
-    _pending.add(_BurstRequest(normalizedOrigin: normalizedOrigin, count: count));
+    _pending.add(FestiveBurstRequest(normalizedOrigin: normalizedOrigin, count: count));
     if (boost) {
       _boostRequest = 1.0;
     }
     notifyListeners();
   }
 
-  List<_BurstRequest> takePendingBursts() {
+  List<FestiveBurstRequest> takePendingBursts() {
     if (_pending.isEmpty) return const [];
-    final copy = List<_BurstRequest>.from(_pending);
+    final copy = List<FestiveBurstRequest>.from(_pending);
     _pending.clear();
     return copy;
   }
@@ -124,7 +124,7 @@ class _FestiveOverlayState extends State<FestiveOverlay>
   }
 
   void _syncTicker() {
-    final shouldTick = _isActive && TickerMode.of(context);
+    final shouldTick = _isActive && TickerMode.valuesOf(context).enabled;
     if (shouldTick) {
       if (_ticker == null) {
         _lastElapsed = Duration.zero;
