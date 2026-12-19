@@ -51,8 +51,44 @@ class FestiveEffectController extends ChangeNotifier {
   /// Revision counter bumped whenever user resets/clears snow from Settings.
   final ValueNotifier<int> clearSnowRevision = ValueNotifier<int>(0);
 
-  /// Live snow depth factor (0..1) broadcast to lightweight local card snow caps.
+  /// Live snow depth factor (0..1) broadcast to card & button UI frost layers (~2-4Hz).
   final ValueNotifier<double> cardSnowProgress = ValueNotifier<double>(0.22);
+
+  /// Shared live physical snow heightfield for the floating bottom dock so
+  /// [WinterFestiveScene] collides falling snowflakes and [FestiveDockFrostLayer]
+  /// draws pixel-locked snow directly inside [FlNavigationDock]'s own Transform.
+  final SnowHeightField dockSnow = SnowHeightField(sampleCount: 64, maxHeight: 15.0);
+
+  /// Repaint tick dedicated to [FestiveDockFrostLayer] whenever dock snow or melt changes.
+  final ValueNotifier<int> dockPaintTick = ValueNotifier<int>(0);
+
+  double Function()? _dockFrostGrowthProvider;
+  double Function()? _dockTimeSecProvider;
+  List<FrostMeltSpot> Function()? _dockMeltSpotsProvider;
+
+  double get dockFrostGrowth => _dockFrostGrowthProvider?.call() ?? 0.65;
+  double get dockTimeSec => _dockTimeSecProvider?.call() ?? 0.0;
+  List<FrostMeltSpot> get dockMeltSpots => _dockMeltSpotsProvider?.call() ?? const [];
+
+  void bindWinterDockProviders({
+    required double Function() frostGrowth,
+    required double Function() timeSec,
+    required List<FrostMeltSpot> Function() meltSpots,
+  }) {
+    _dockFrostGrowthProvider = frostGrowth;
+    _dockTimeSecProvider = timeSec;
+    _dockMeltSpotsProvider = meltSpots;
+  }
+
+  void unbindWinterDockProviders() {
+    _dockFrostGrowthProvider = null;
+    _dockTimeSecProvider = null;
+    _dockMeltSpotsProvider = null;
+  }
+
+  void bumpDockPaintTick() {
+    dockPaintTick.value++;
+  }
 
   Rect? _dockRect;
   int _activeTabIndex = 0;
@@ -148,6 +184,7 @@ class FestiveEffectController extends ChangeNotifier {
   void dispose() {
     clearSnowRevision.dispose();
     cardSnowProgress.dispose();
+    dockPaintTick.dispose();
     super.dispose();
   }
 }
@@ -228,14 +265,22 @@ class _FestiveOverlayState extends State<FestiveOverlay>
     if (holiday.kind == FestiveKind.winterSnow) {
       _otherScene = null;
       _winterScene ??= WinterFestiveScene(
+        sharedDockSnow: widget.controller.dockSnow,
         seed: widget.renderOptions.seed,
         intensity: widget.intensity,
       );
       _winterScene!
         ..setIntensity(widget.intensity)
         ..setActiveTab(widget.activeTabIndex)
-        ..setDockRect(widget.dockRect ?? widget.controller.dockRect);
+        ..setDockRect(widget.controller.dockRect ?? widget.dockRect);
+      widget.controller.bindWinterDockProviders(
+        frostGrowth: () => _winterScene?.frostGrowth ?? 0.65,
+        timeSec: () => _winterScene?.elapsedSec ?? 0.0,
+        meltSpots: () => _winterScene?.meltSpots ?? const [],
+      );
+      widget.controller.bumpDockPaintTick();
     } else {
+      widget.controller.unbindWinterDockProviders();
       _winterScene?.dispose();
       _winterScene = null;
       if (_otherScene == null) {
@@ -259,6 +304,7 @@ class _FestiveOverlayState extends State<FestiveOverlay>
       ).then((_) {
         if (mounted) {
           _paintTick.value++;
+          widget.controller.bumpDockPaintTick();
           final cur = widget.controller.cardSnowProgress.value;
           widget.controller.cardSnowProgress.value =
               cur < 0.99 ? cur + 0.001 : cur - 0.001;
@@ -299,6 +345,7 @@ class _FestiveOverlayState extends State<FestiveOverlay>
   @override
   void dispose() {
     widget.controller.removeListener(_onControllerEvent);
+    widget.controller.unbindWinterDockProviders();
     _ticker?.dispose();
     _winterScene?.dispose();
     _paintTick.dispose();
@@ -333,24 +380,28 @@ class _FestiveOverlayState extends State<FestiveOverlay>
       return;
     }
 
-    final dockRect = widget.dockRect ?? widget.controller.dockRect;
+    final dockRect = widget.controller.dockRect ?? widget.dockRect;
     final tabIdx = widget.activeTabIndex;
     _winterScene
       ?..setDockRect(dockRect)
       ..setActiveTab(tabIdx);
     _otherScene?.setActiveTab(tabIdx);
 
+    bool dockNeedsRepaint = false;
     if (widget.controller.takeClearRequest()) {
       _winterScene?.clearSnowAndFrost();
+      dockNeedsRepaint = true;
     }
 
     for (final p in widget.controller.takePendingPointers()) {
       _winterScene?.handlePointer(p.position, isMove: p.isMove);
       _otherScene?.handlePointer(p.position, isMove: p.isMove);
+      dockNeedsRepaint = true;
     }
 
     for (final s in widget.controller.takePendingShakes()) {
       _winterScene?.shakeDockSnow(s.normalizedX, strength: s.strength);
+      dockNeedsRepaint = true;
     }
 
     for (final b in widget.controller.takePendingBursts()) {
@@ -366,6 +417,9 @@ class _FestiveOverlayState extends State<FestiveOverlay>
       );
     }
 
+    if (dockNeedsRepaint) {
+      widget.controller.bumpDockPaintTick();
+    }
     _paintTick.value++;
   }
 
@@ -380,11 +434,15 @@ class _FestiveOverlayState extends State<FestiveOverlay>
     _winterScene?.tick(dt);
     _otherScene?.tick(dt);
 
-    // Sync local Dashboard Hero Card snow depth smoothly (~4Hz) so card snow deepens alongside dock
     if (_winterScene != null) {
+      if (_winterScene!.dockSnow.isDirty || _winterScene!.meltSpots.isNotEmpty) {
+        _winterScene!.dockSnow.markClean();
+        widget.controller.bumpDockPaintTick();
+      }
       _cardAccumTimer += dt;
       if (_cardAccumTimer >= 0.25) {
         _cardAccumTimer = 0.0;
+        widget.controller.bumpDockPaintTick();
         final cur = widget.controller.cardSnowProgress.value;
         final step = 0.0038 * widget.intensity.snowDepositScale;
         final next = (cur + step).clamp(0.0, 1.0);
@@ -419,11 +477,14 @@ class _FestiveOverlayState extends State<FestiveOverlay>
                 _winterScene?.applyDeterministicSnapshot(
                   fixed,
                   nextSize,
-                  widget.dockRect ?? widget.controller.dockRect,
+                  widget.controller.dockRect ?? widget.dockRect,
                 );
                 _otherScene?.applyDeterministicSnapshot(fixed, nextSize);
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted) widget.controller.bumpDockPaintTick();
+                });
               } else {
-                _winterScene?.setDockRect(widget.dockRect ?? widget.controller.dockRect);
+                _winterScene?.setDockRect(widget.controller.dockRect ?? widget.dockRect);
                 _winterScene?.ensureViewport(nextSize);
                 _otherScene?.ensureViewport(nextSize);
               }

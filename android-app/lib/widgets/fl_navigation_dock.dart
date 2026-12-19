@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../theme/flclash_theme.dart';
 import 'elastic_motion.dart';
+import 'festive/ui_frost_decoration.dart';
 import 'liquid_glass.dart';
 
 class FlDockDestination {
@@ -430,6 +431,11 @@ class _FlNavigationDockState extends State<FlNavigationDock>
                                   ),
                                 ),
                               ),
+                            ),
+
+                            // 6. Winter UI frost & physical snowdrifts pixel-locked inside dock's own Transform!
+                            const Positioned.fill(
+                              child: FestiveDockFrostLayer(),
                             ),
                           ],
                         ),

@@ -170,6 +170,30 @@ void main() {
         greaterThan(815.0),
       );
 
+      // ExactTopContour samples Flutter's real FlShape superellipse & pill outer path cleanly
+      final cardContour = ExactTopContour.resolve(
+        size: const Size(380, 140),
+        kind: SnowContourKind.superellipseCard,
+        cornerRadius: 34.0,
+        sampleCount: 48,
+      );
+      expect(cardContour.samples.length, 48);
+      // Endpoints taper smoothly to zero hold while flat crown stays at full hold (~1.0)
+      expect(cardContour.samples.first.hold, closeTo(0.0, 0.01));
+      expect(cardContour.samples.last.hold, closeTo(0.0, 0.01));
+      expect(cardContour.samples[24].hold, greaterThan(0.95));
+      expect(cardContour.samples[24].point.dy, closeTo(0.0, 0.8));
+
+      final pillContour = ExactTopContour.resolve(
+        size: const Size(372, 62),
+        kind: SnowContourKind.pill,
+        cornerRadius: 31.0,
+        sampleCount: 64,
+      );
+      expect(pillContour.samples.length, 64);
+      expect(pillContour.samples[32].point.dy, closeTo(0.0, 0.8));
+      expect(pillContour.samples.first.outwardNormal.dy, lessThan(-0.30));
+
       // Pill viewport helper places dock cleanly centered above bottom safe area
       final computed = FlNavigationDock.pillRectInViewport(
         const Size(412, 915),
@@ -284,6 +308,7 @@ void main() {
       expect(find.byType(FestiveOverlay), findsOneWidget);
       expect(find.byType(FestiveUiFrostScope), findsOneWidget);
       expect(find.byType(FestiveUiFrostWrapper), findsWidgets);
+      expect(find.byType(FestiveDockFrostLayer), findsOneWidget);
 
       // Passive Listener must NOT interfere with switching to Settings tab
       await tester.tap(find.text('配置').first);

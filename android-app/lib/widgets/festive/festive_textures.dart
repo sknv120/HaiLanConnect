@@ -144,8 +144,10 @@ class FestiveWinterAssets {
     return image;
   }
 
-  /// Generates a 512x64 sprite atlas containing 8 snow tiles:
-  /// tiles 0..5 = ornate 6-branch dendritic ice crystals; tiles 6..7 = soft bokeh snow discs.
+  /// Generates a 512x64 atmospheric snow atlas with natural 85% soft snow puffs + 15% soft crystals:
+  /// - tiles 0..3: natural matte/organic soft-feathered snow puffs & clumps (far/mid snowfall)
+  /// - tiles 4..5: dreamy out-of-focus foreground bokeh snow puffs
+  /// - tiles 6..7: ultra-delicate soft-lit 6-fold snow crystals (refined, never harsh stickers)
   static Future<ui.Image> _bakeSnowAtlasImage() async {
     const tile = snowTileSize;
     const width = tile * snowAtlasCols;
@@ -153,35 +155,70 @@ class FestiveWinterAssets {
     final canvas = Canvas(recorder, Rect.fromLTWH(0, 0, width.toDouble(), tile.toDouble()));
     final paint = Paint()..isAntiAlias = true;
 
+    void drawSoftPuff(Offset offset, double radius, double coreAlpha, double midStop) {
+      paint
+        ..style = PaintingStyle.fill
+        ..shader = ui.Gradient.radial(
+          offset,
+          radius,
+          [
+            Colors.white.withValues(alpha: coreAlpha),
+            Colors.white.withValues(alpha: coreAlpha * 0.62),
+            Colors.white.withValues(alpha: coreAlpha * 0.16),
+            Colors.white.withValues(alpha: 0.0),
+          ],
+          [0.0, midStop, midStop + 0.30, 1.0],
+        );
+      canvas.drawCircle(offset, radius, paint);
+      paint.shader = null;
+    }
+
     for (int idx = 0; idx < snowAtlasCols; idx++) {
       final center = Offset(idx * tile + tile * 0.5, tile * 0.5);
       canvas.save();
       canvas.translate(center.dx, center.dy);
-      if (idx < 6) {
-        drawOrnateSnowCrystal(
-          canvas,
-          paint,
-          radius: tile * 0.40,
-          variant: idx,
-          color: Colors.white,
-          alpha: 1.0,
-        );
-      } else {
-        final softRadius = idx == 6 ? tile * 0.34 : tile * 0.26;
-        paint
-          ..style = PaintingStyle.fill
-          ..shader = ui.Gradient.radial(
-            Offset.zero,
-            softRadius,
-            const [
-              Color(0xFFFFFFFF),
-              Color(0xD8E8F6FF),
-              Color(0x00CBE7FF),
-            ],
-            const [0.0, 0.52, 1.0],
+      switch (idx) {
+        case 0:
+          // Crisp-soft matte snowflake puff
+          drawSoftPuff(Offset.zero, tile * 0.34, 0.96, 0.34);
+          break;
+        case 1:
+          // Organic clumped snow puff (3 subtly offset soft tufts)
+          drawSoftPuff(const Offset(-3.2, -1.8), tile * 0.25, 0.88, 0.30);
+          drawSoftPuff(const Offset(3.4, 1.4), tile * 0.23, 0.82, 0.28);
+          drawSoftPuff(const Offset(0.4, 2.2), tile * 0.22, 0.78, 0.26);
+          break;
+        case 2:
+          // Fluffy asymmetrical mid-depth snow tuft
+          drawSoftPuff(const Offset(-1.5, 0.0), tile * 0.31, 0.90, 0.28);
+          drawSoftPuff(const Offset(3.2, -2.0), tile * 0.21, 0.68, 0.24);
+          break;
+        case 3:
+          // Airy misty far-depth puff
+          drawSoftPuff(Offset.zero, tile * 0.30, 0.82, 0.22);
+          break;
+        case 4:
+          // Soft out-of-focus foreground bokeh flake
+          drawSoftPuff(Offset.zero, tile * 0.44, 0.72, 0.26);
+          drawSoftPuff(const Offset(-2.0, -2.0), tile * 0.26, 0.38, 0.22);
+          break;
+        case 5:
+          // Large dreamy near-camera hazy bokeh puff
+          drawSoftPuff(Offset.zero, tile * 0.47, 0.58, 0.20);
+          break;
+        case 6:
+        case 7:
+          // Ultra-delicate soft-lit 6-fold crystal (reduced stroke hardness + airy glow)
+          drawSoftPuff(Offset.zero, tile * 0.36, 0.32, 0.22);
+          drawOrnateSnowCrystal(
+            canvas,
+            paint,
+            radius: tile * 0.37,
+            variant: idx - 6,
+            color: Colors.white,
+            alpha: 0.88,
           );
-        canvas.drawCircle(Offset.zero, softRadius, paint);
-        paint.shader = null;
+          break;
       }
       canvas.restore();
     }

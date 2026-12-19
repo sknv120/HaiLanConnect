@@ -431,6 +431,12 @@ class _HomeShellState extends State<HomeShell>
         intensity: ctrl.festiveIntensity,
         pureBlack: ctrl.pureBlack,
         frostProgress: _festiveEffectCtrl.cardSnowProgress,
+        dockSnow: _festiveEffectCtrl.dockSnow,
+        dockPaintTick: _festiveEffectCtrl.dockPaintTick,
+        dockFrostGrowth: () => _festiveEffectCtrl.dockFrostGrowth,
+        dockTimeSec: () => _festiveEffectCtrl.dockTimeSec,
+        dockMeltSpots: () => _festiveEffectCtrl.dockMeltSpots,
+        onDockRectChanged: _festiveEffectCtrl.updateDockRect,
         child: child!,
       ),
       child: isWide
