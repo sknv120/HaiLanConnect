@@ -60,6 +60,20 @@ android {
             isShrinkResources = false
         }
     }
+
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+
+    packaging {
+        resources {
+            excludes += setOf(
+                "META-INF/*.version",
+                "META-INF/androidx/**/LICENSE.txt",
+            )
+        }
+    }
 }
 
 kotlin {

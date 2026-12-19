@@ -188,7 +188,7 @@ jobs:
         run: |
           cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/HaiLanConnect-Android-release.apk
 
-      - name: Verify APK Signature (V1 + V2 + V3)
+      - name: Align, Sign & Verify APK Signature (V1 + V2 + V3)
         working-directory: android-app
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -204,21 +204,29 @@ jobs:
           ZIPALIGN="$(dirname "${APKSIGNER}")/zipalign"
           echo "Using apksigner: ${APKSIGNER}"
           if [ -n "${ANDROID_KEYSTORE_PATH:-}" ]; then
-            if ! jar tf "${APK}" | grep -Eq '^META-INF/.*\.(RSA|DSA|EC)$'; then
-              echo "V1 JAR signature absent after AGP packaging; aligning and signing V1+V2+V3 via apksigner..."
-              ("${ZIPALIGN}" -P 16 -f 4 "${APK}" "${APK}.aligned" || "${ZIPALIGN}" -p -f 4 "${APK}" "${APK}.aligned")
-              "${APKSIGNER}" sign \
-                --ks "${ANDROID_KEYSTORE_PATH}" \
-                --ks-key-alias "${ANDROID_KEY_ALIAS}" \
-                --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
-                --key-pass env:ANDROID_KEY_PASSWORD \
-                --v1-signing-enabled true \
-                --v2-signing-enabled true \
-                --v3-signing-enabled true \
-                --out "${APK}" \
-                "${APK}.aligned"
-              rm -f "${APK}.aligned"
-            fi
+            echo "Stripping AGP Signflinger metadata and re-aligning + signing V1+V2+V3 via official apksigner..."
+            cp "${APK}" "${APK}.unsigned"
+            zip -d "${APK}.unsigned" \
+              'META-INF/MANIFEST.MF' \
+              'META-INF/*.SF' \
+              'META-INF/*.RSA' \
+              'META-INF/*.DSA' \
+              'META-INF/*.EC' \
+              'META-INF/com/android/build/gradle/app-metadata.properties' \
+              'META-INF/version-control-info.textproto' >/dev/null 2>&1 || true
+            ("${ZIPALIGN}" -P 16 -f 4 "${APK}.unsigned" "${APK}.aligned" || "${ZIPALIGN}" -p -f 4 "${APK}.unsigned" "${APK}.aligned")
+            "${APKSIGNER}" sign \
+              --ks "${ANDROID_KEYSTORE_PATH}" \
+              --ks-key-alias "${ANDROID_KEY_ALIAS}" \
+              --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
+              --key-pass env:ANDROID_KEY_PASSWORD \
+              --v1-signing-enabled true \
+              --v2-signing-enabled true \
+              --v3-signing-enabled true \
+              --out "${APK}" \
+              "${APK}.aligned"
+            rm -f "${APK}.unsigned" "${APK}.aligned"
+            ("${ZIPALIGN}" -c -P 16 4 "${APK}" || "${ZIPALIGN}" -c -p 4 "${APK}")
             OUT="$("${APKSIGNER}" verify --min-sdk-version 21 --verbose --print-certs "${APK}")"
             echo "${OUT}"
             echo "${OUT}" | grep -q "Verified using v1 scheme (JAR signing): true"
@@ -226,6 +234,9 @@ jobs:
             echo "${OUT}" | grep -q "Verified using v3 scheme (APK Signature Scheme v3): true"
             "${APKSIGNER}" verify "${APK}"
             keytool -printcert -jarfile "${APK}"
+            echo "META-INF entries:"
+            jar tf "${APK}" | grep '^META-INF/' || true
+            sha256sum "${APK}"
           else
             "${APKSIGNER}" verify --verbose --print-certs "${APK}"
           fi
