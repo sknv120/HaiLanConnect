@@ -32,7 +32,7 @@ class MainActivity : FlutterActivity() {
                                 @Suppress("DEPRECATION")
                                 packageManager.getPackageInfo(packageName, 0)
                             }
-                            val versionName = pkgInfo.versionName ?: "1.0.3"
+                            val versionName = pkgInfo.versionName ?: "1.0.4"
                             val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                                 pkgInfo.longVersionCode
                             } else {
