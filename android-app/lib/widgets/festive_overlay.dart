@@ -553,13 +553,13 @@ class _FestiveCardSnowCapState extends State<FestiveCardSnowCap> {
   void _syncField(double progress) {
     _lastProgress = progress;
     final cap = switch (widget.intensity) {
-      FestiveIntensity.subtle => 6.2,
-      FestiveIntensity.balanced => 9.5,
-      FestiveIntensity.vivid => 12.5,
+      FestiveIntensity.subtle => 7.2,
+      FestiveIntensity.balanced => 11.2,
+      FestiveIntensity.vivid => 14.8,
     };
     _field.maxHeight = cap;
-    final depth = (1.6 + progress.clamp(0.0, 1.0) * (cap - 2.4))
-        .clamp(0.8, cap * 0.88);
+    final depth = (2.2 + progress.clamp(0.0, 1.0) * (cap - 2.8))
+        .clamp(1.2, cap * 0.88);
     _field.seedInitial(
       seed: 122577,
       baseDepth: depth,

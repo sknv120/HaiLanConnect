@@ -71,52 +71,72 @@ class FestiveWinterAssets {
       Paint()..color = const Color.fromARGB(255, 0, 255, 0),
     );
 
-    // Subtle corner glaze foundation encoded into R/G channels
+    // Soft frosted corner ice glaze encoded into R/G channels (no harsh wireframe grid)
     final cornerShader = ui.Gradient.radial(
       Offset.zero,
-      size * 0.72,
+      size * 0.82,
       const [
-        Color.fromARGB(255, 138, 18, 95),
-        Color.fromARGB(255, 62, 92, 48),
-        Color.fromARGB(255, 0, 210, 0),
+        Color.fromARGB(255, 196, 12, 145),
+        Color.fromARGB(255, 112, 82, 92),
+        Color.fromARGB(255, 24, 165, 36),
+        Color.fromARGB(255, 0, 235, 0),
       ],
-      const [0.0, 0.42, 1.0],
+      const [0.0, 0.34, 0.68, 1.0],
     );
     canvas.drawRect(
       Rect.fromLTWH(0, 0, size.toDouble(), size.toDouble()),
       Paint()..shader = cornerShader,
     );
 
-    // Paint multi-level 60-degree dendritic ice ferns radiating from corner (0,0) and edges
+    // Paint delicate, organic curved frost feathers hugging corner & edges
     final branches = generateCornerFrostBranches(size.toDouble(), seed: 20261219);
+    final haloPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..isAntiAlias = true;
     final paint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
       ..isAntiAlias = true;
 
     for (final b in branches) {
-      final orderByte = (b.order * 245.0).round().clamp(4, 250);
-      final densityByte = (b.density * 255.0).round().clamp(30, 255);
-      final facetByte = (b.facet * 255.0).round().clamp(20, 255);
+      final orderByte = (b.order * 240.0).round().clamp(6, 248);
+      final densityByte = (b.density * 235.0).round().clamp(24, 240);
+      final facetByte = (b.facet * 255.0).round().clamp(30, 255);
+      // Soft icy glow feather bed around each crystal spine
+      haloPaint
+        ..strokeWidth = b.width * 2.8
+        ..color = Color.fromARGB(105, densityByte, orderByte, (facetByte * 0.6).round());
+      canvas.drawLine(b.start, b.end, haloPaint);
+
       paint
         ..strokeWidth = b.width
-        ..color = Color.fromARGB(255, densityByte, orderByte, facetByte);
+        ..color = Color.fromARGB(220, densityByte, orderByte, facetByte);
       canvas.drawLine(b.start, b.end, paint);
     }
 
-    // Tiny faceted ice crystals scattered along outer fern tips
+    // Soft crystalline frost clusters near the corner & bezel rim
     final rng = math.Random(901225);
     final dotPaint = Paint()..style = PaintingStyle.fill;
-    for (int i = 0; i < 65; i++) {
+    for (int i = 0; i < 85; i++) {
       final t = rng.nextDouble();
       final angle = rng.nextDouble() * math.pi * 0.5;
-      final dist = (0.14 + math.pow(t, 0.85) * 0.72) * size;
+      final dist = (0.06 + math.pow(t, 1.35) * 0.66) * size;
       final cx = math.cos(angle) * dist;
       final cy = math.sin(angle) * dist;
-      final orderByte = ((dist / (size * 0.92)) * 245.0).round().clamp(20, 250);
-      dotPaint.color = Color.fromARGB(255, 220, orderByte, 245);
-      canvas.drawCircle(Offset(cx, cy), 1.1 + rng.nextDouble() * 1.9, dotPaint);
+      final orderByte = ((dist / (size * 0.85)) * 235.0).round().clamp(12, 245);
+      final r = 1.6 + rng.nextDouble() * 4.2;
+      dotPaint.shader = ui.Gradient.radial(
+        Offset(cx, cy),
+        r,
+        [
+          Color.fromARGB(185, 225, orderByte, 240),
+          Color.fromARGB(0, 120, orderByte, 120),
+        ],
+      );
+      canvas.drawCircle(Offset(cx, cy), r, dotPaint);
     }
+    dotPaint.shader = null;
 
     final picture = recorder.endRecording();
     final image = await picture.toImage(size, size);
@@ -181,30 +201,27 @@ class FestiveWinterAssets {
     final rng = math.Random(seed);
     final out = <FrostBranchSegment>[];
 
-    // Primary stems fanning from the corner plus edge-hugging runners along top & side rims
-    final stems = <({Offset start, double angle, double len, double width, double baseOrder})>[
-      (start: Offset.zero, angle: 0.14, len: extent * 0.90, width: extent * 0.015, baseOrder: 0.04),
-      (start: Offset.zero, angle: 0.46, len: extent * 0.78, width: extent * 0.014, baseOrder: 0.06),
-      (start: Offset.zero, angle: 0.78, len: extent * 0.84, width: extent * 0.016, baseOrder: 0.05),
-      (start: Offset.zero, angle: 1.10, len: extent * 0.74, width: extent * 0.013, baseOrder: 0.07),
-      (start: Offset.zero, angle: 1.41, len: extent * 0.88, width: extent * 0.015, baseOrder: 0.04),
-      // Extra edge runners along top & left margins so edges crystallize continuously
-      (start: Offset(extent * 0.34, 0), angle: 0.28, len: extent * 0.52, width: extent * 0.012, baseOrder: 0.16),
-      (start: Offset(extent * 0.62, 0), angle: 0.42, len: extent * 0.34, width: extent * 0.010, baseOrder: 0.28),
-      (start: Offset(0, extent * 0.34), angle: 1.28, len: extent * 0.50, width: extent * 0.012, baseOrder: 0.17),
-      (start: Offset(0, extent * 0.62), angle: 1.15, len: extent * 0.34, width: extent * 0.010, baseOrder: 0.29),
+    // Delicate, organically curved frost plumes hugging the bezel corner (never a dense cobweb)
+    final stems = <({Offset start, double angle, double curve, double len, double width, double baseOrder})>[
+      (start: Offset.zero, angle: 0.16, curve: 0.08, len: extent * 0.74, width: extent * 0.011, baseOrder: 0.05),
+      (start: Offset.zero, angle: 0.56, curve: -0.09, len: extent * 0.56, width: extent * 0.010, baseOrder: 0.08),
+      (start: Offset.zero, angle: 0.98, curve: 0.09, len: extent * 0.54, width: extent * 0.010, baseOrder: 0.08),
+      (start: Offset.zero, angle: 1.38, curve: -0.08, len: extent * 0.72, width: extent * 0.011, baseOrder: 0.05),
+      (start: Offset(extent * 0.40, 0), angle: 0.24, curve: 0.07, len: extent * 0.36, width: extent * 0.009, baseOrder: 0.22),
+      (start: Offset(0, extent * 0.40), angle: 1.32, curve: -0.07, len: extent * 0.35, width: extent * 0.009, baseOrder: 0.23),
     ];
 
-    void growBranch(
+    void growPlume(
       Offset start,
       double angle,
+      double curve,
       double len,
       double width,
       double orderStart,
       int depth,
     ) {
-      if (len < extent * 0.025 || depth > 3) return;
-      const steps = 4;
+      if (len < extent * 0.03 || depth > 1) return;
+      const steps = 5;
       var cur = start;
       var curAngle = angle;
       final segLen = len / steps;
@@ -212,38 +229,37 @@ class FestiveWinterAssets {
       for (int s = 0; s < steps; s++) {
         final t0 = s / steps;
         final t1 = (s + 1) / steps;
-        curAngle += (rng.nextDouble() - 0.5) * (depth == 0 ? 0.10 : 0.16);
+        curAngle += curve + (rng.nextDouble() - 0.5) * 0.05;
         final next = Offset(
           cur.dx + math.cos(curAngle) * segLen,
           cur.dy + math.sin(curAngle) * segLen,
         );
-        final segOrder = (orderStart + t1 * (depth == 0 ? 0.56 : 0.26)).clamp(0.02, 0.98);
-        final segDensity = (1.0 - depth * 0.17 - t0 * 0.22).clamp(0.28, 0.96);
-        final segFacet = (0.55 + (s.isEven ? 0.35 : 0.15) - depth * 0.08).clamp(0.30, 1.0);
+        final segOrder = (orderStart + t1 * (depth == 0 ? 0.62 : 0.24)).clamp(0.03, 0.96);
+        final segDensity = ((1.0 - t0 * 0.52) * (depth == 0 ? 0.88 : 0.66)).clamp(0.22, 0.90);
+        final segFacet = (0.58 + (s.isEven ? 0.32 : 0.12)).clamp(0.35, 1.0);
         out.add(
           FrostBranchSegment(
             start: cur,
             end: next,
-            width: math.max(0.75, width * (1.0 - t0 * 0.42)),
+            width: math.max(0.65, width * (1.0 - t0 * 0.58)),
             order: segOrder,
             density: segDensity,
             facet: segFacet,
           ),
         );
 
-        // Emit symmetrical 60-degree crystalline side needles with slight natural asymmetry
-        if (depth < 2 && s >= 0) {
-          final branchScale = (0.52 - t0 * 0.18) * (depth == 0 ? 1.0 : 0.72);
+        // Short delicate feathered frost needles flaring smoothly at ~45 deg (natural fern look)
+        if (depth == 0 && s >= 1 && s <= 3) {
+          final needleScale = 0.28 - t0 * 0.09;
           for (final sign in const [-1.0, 1.0]) {
-            if (depth == 1 && rng.nextDouble() < 0.28) continue;
-            final jitter = (rng.nextDouble() - 0.5) * 0.16;
-            final childAngle = curAngle + sign * (math.pi / 3.0 + jitter);
-            final childLen = len * branchScale * (0.78 + rng.nextDouble() * 0.36);
-            growBranch(
+            final childAngle = curAngle + sign * (0.72 + (rng.nextDouble() - 0.5) * 0.12);
+            final childLen = len * needleScale * (0.82 + rng.nextDouble() * 0.30);
+            growPlume(
               next,
               childAngle,
+              sign * 0.05,
               childLen,
-              width * 0.66,
+              width * 0.64,
               segOrder,
               depth + 1,
             );
@@ -254,7 +270,7 @@ class FestiveWinterAssets {
     }
 
     for (final st in stems) {
-      growBranch(st.start, st.angle, st.len, st.width, st.baseOrder, 0);
+      growPlume(st.start, st.angle, st.curve, st.len, st.width, st.baseOrder, 0);
     }
     return out;
   }

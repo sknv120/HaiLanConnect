@@ -326,11 +326,11 @@ abstract final class SnowCapRenderer {
     final Color sheenCol;
     if (!isDark) {
       topCol = const Color(0xFFFFFFFF);
-      midCol = const Color(0xFFEAF6FF);
-      botCol = const Color(0xFFB7D8F1);
-      rimCol = const Color(0xAA5A96C4);
-      shadowCol = const Color(0x3D2E6490);
-      sheenCol = const Color(0xF8FFFFFF);
+      midCol = const Color(0xFFE3F3FF);
+      botCol = const Color(0xFFA3CFEF);
+      rimCol = const Color(0xC44A89BB);
+      shadowCol = const Color(0x4D2A618D);
+      sheenCol = const Color(0xFAFFFFFF);
     } else if (pureBlack) {
       topCol = const Color(0xFFE8F5FF);
       midCol = const Color(0xFFBEDCF2);

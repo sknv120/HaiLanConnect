@@ -535,13 +535,14 @@ class WinterFestiveScene {
       );
     }
 
-    // L1b: Screen-corner creeping frost crystallization (GLSL shader or dendritic Canvas fallback)
+    // L1b: Screen-corner creeping frost crystallization (GLSL shader or feathered Canvas fallback)
     _paintFrostCorners(
       canvas,
       size,
       isDark: isDark,
       pureBlack: pureBlack,
       enableShader: enableShader,
+      safeTop: safeTop,
     );
 
     // L2: Physical heightfield snow cap hugging the floating bottom dock
@@ -571,12 +572,14 @@ class WinterFestiveScene {
     required bool isDark,
     required bool pureBlack,
     required bool enableShader,
+    required double safeTop,
   }) {
     final sizeScale = _intensity.frostSizeScale;
-    final topW = math.min(size.width * 0.36, 134.0 * sizeScale);
-    final topH = math.min(size.height * 0.17, 134.0 * sizeScale);
-    final botW = math.min(size.width * 0.28, 102.0 * sizeScale);
-    final botH = math.min(size.height * 0.12, 98.0 * sizeScale);
+    // Keep frost hugging the outer bezel corners so header titles & dock icons stay crystal clear
+    final topW = math.min(size.width * 0.30, 114.0 * sizeScale);
+    final topH = math.min(size.height * 0.13, (safeTop + 56.0) * sizeScale);
+    final botW = math.min(size.width * 0.23, 84.0 * sizeScale);
+    final botH = math.min(size.height * 0.095, 76.0 * sizeScale);
 
     final patches = <({Rect rect, double code})>[
       (rect: Rect.fromLTWH(0, 0, topW, topH), code: 0.0),
@@ -586,19 +589,20 @@ class WinterFestiveScene {
     ];
 
     final growth = frostGrowth;
-    final baseOpacity = ((isDark ? (pureBlack ? 0.62 : 0.78) : 0.86) * _intensity.frostOpacityScale)
-        .clamp(0.25, 0.96);
+    final baseOpacity = ((isDark ? (pureBlack ? 0.56 : 0.72) : 0.80) * _intensity.frostOpacityScale)
+        .clamp(0.24, 0.90);
 
-    // Subtle crystalline edge glaze connecting left & right frozen corners along top/bottom rims
+    // Subtle crystalline bezel glaze softly connecting frozen corners along all 4 outer rims
     final edgeIce = isDark ? const Color(0xFF9CD8FF) : const Color(0xFF569FD1);
-    final edgeAlpha = baseOpacity * growth * (isDark ? (pureBlack ? 0.14 : 0.22) : 0.28);
+    final edgeAlpha = baseOpacity * growth * (isDark ? (pureBlack ? 0.12 : 0.20) : 0.25);
     if (edgeAlpha > 0.01) {
+      final topBand = math.max(18.0, safeTop * 0.72) * sizeScale;
       canvas.drawRect(
-        Rect.fromLTWH(0, 0, size.width, 16.0 * sizeScale),
+        Rect.fromLTWH(0, 0, size.width, topBand),
         Paint()
           ..shader = ui.Gradient.linear(
             Offset.zero,
-            Offset(0, 16.0 * sizeScale),
+            Offset(0, topBand),
             [edgeIce.withValues(alpha: edgeAlpha), edgeIce.withValues(alpha: 0.0)],
           ),
       );
@@ -608,7 +612,26 @@ class WinterFestiveScene {
           ..shader = ui.Gradient.linear(
             Offset(0, size.height),
             Offset(0, size.height - 14.0 * sizeScale),
-            [edgeIce.withValues(alpha: edgeAlpha * 0.85), edgeIce.withValues(alpha: 0.0)],
+            [edgeIce.withValues(alpha: edgeAlpha * 0.80), edgeIce.withValues(alpha: 0.0)],
+          ),
+      );
+      final sideBand = 8.0 * sizeScale;
+      canvas.drawRect(
+        Rect.fromLTWH(0, 0, sideBand, size.height),
+        Paint()
+          ..shader = ui.Gradient.linear(
+            Offset.zero,
+            Offset(sideBand, 0),
+            [edgeIce.withValues(alpha: edgeAlpha * 0.52), edgeIce.withValues(alpha: 0.0)],
+          ),
+      );
+      canvas.drawRect(
+        Rect.fromLTWH(size.width - sideBand, 0, sideBand, size.height),
+        Paint()
+          ..shader = ui.Gradient.linear(
+            Offset(size.width, 0),
+            Offset(size.width - sideBand, 0),
+            [edgeIce.withValues(alpha: edgeAlpha * 0.52), edgeIce.withValues(alpha: 0.0)],
           ),
       );
     }

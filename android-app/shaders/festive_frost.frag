@@ -12,10 +12,10 @@ uniform vec2 uSize;
 // Float slots 4..7: [growth (0..1), timeSec, opacity (0..1), mirrorCode (0=TL, 1=TR, 2=BL, 3=BR)]
 uniform vec4 uParams;
 
-// Float slots 8..11: cold-blue crystal base & shadow tint [r, g, b, isDark (0 or 1)]
+// Float slots 8..11: cool ice-blue base tint [r, g, b, isDark (0 or 1)]
 uniform vec4 uIceBlue;
 
-// Float slots 12..15: crisp frost highlight color [r, g, b, sparkleBoost]
+// Float slots 12..15: frost crystal highlight tint [r, g, b, sparkleBoost]
 uniform vec4 uIceWhite;
 
 // Float slots 16..31: up to 4 active warm-finger melt spots [x_dp, y_dp, radius_dp, strength (0..1)]
@@ -25,16 +25,40 @@ uniform vec4 uTouch2;
 uniform vec4 uTouch3;
 
 // Sampler 0: procedurally baked RGB frost data texture
-// R = dendritic branch & ice veil density, G = root-to-tip growth order (0..1), B = crystal facet highlight
+// R = soft rime + fine feathered frost plume density, G = growth order (0..1), B = crystal facet
 uniform sampler2D uFrost;
 
 out vec4 fragColor;
 
+float hash21(vec2 p) {
+  p = fract(p * vec2(127.1, 311.7));
+  p += dot(p, p + 34.5);
+  return fract(p.x * p.y);
+}
+
+float valueNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  float a = hash21(i);
+  float b = hash21(i + vec2(1.0, 0.0));
+  float c = hash21(i + vec2(0.0, 1.0));
+  float d = hash21(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+float frostGrain(vec2 p) {
+  float n = 0.0;
+  n += 0.52 * valueNoise(p * 7.5);
+  n += 0.30 * valueNoise(p * 17.0 + vec2(5.2, 1.3));
+  n += 0.18 * valueNoise(p * 37.0 + vec2(9.1, 4.7));
+  return n;
+}
+
 float computeHeat(vec2 fragPos, vec4 touchSpot) {
   if (touchSpot.w <= 0.001 || touchSpot.z <= 1.0) return 0.0;
   float d = distance(fragPos, touchSpot.xy);
-  float inner = touchSpot.z * 0.28;
-  float h = 1.0 - smoothstep(inner, touchSpot.z, d);
+  float h = 1.0 - smoothstep(touchSpot.z * 0.25, touchSpot.z, d);
   return h * touchSpot.w;
 }
 
@@ -45,38 +69,48 @@ void main() {
 
   float code = uParams.w;
   if (code > 0.5 && code < 1.5) {
-    // Top-right: mirror X
     uv.x = 1.0 - uv.x;
   } else if (code >= 1.5 && code < 2.5) {
-    // Bottom-left: mirror Y
     uv.y = 1.0 - uv.y;
   } else if (code >= 2.5) {
-    // Bottom-right: mirror X & Y
     uv = vec2(1.0) - uv;
   }
-
-  vec3 data = texture(uFrost, uv).rgb;
-  float rawDensity = data.r;
-  float order = data.g;
-  float facet = data.b;
 
   float growth = clamp(uParams.x, 0.0, 1.0);
   float timeSec = uParams.y;
   float opacity = clamp(uParams.z, 0.0, 1.0);
   float isDark = uIceBlue.w;
 
-  // Root-to-tip crystalline advance: corner base forms first, fern branches creep outward
-  float growthMask = 1.0 - smoothstep(growth - 0.08, growth + 0.06, order);
+  // Concave corner & bezel distance field so frost hugs the outer frame without crossing titles/icons
+  float radial = length(uv * vec2(1.05, 1.12));
+  float edgeHug = min(uv.x * 1.45, uv.y * 1.45);
+  float grain = frostGrain(uv + vec2(code * 1.37, code * 0.61));
+  float fineCrystal = valueNoise(uv * 54.0 + vec2(grain * 2.2));
 
-  // Soft outer fade so patch boundaries never show a hard rectangular edge
-  float edgeFadeX = 1.0 - smoothstep(0.76, 1.0, uv.x);
-  float edgeFadeY = 1.0 - smoothstep(0.76, 1.0, uv.y);
-  float cornerReach = 1.0 - smoothstep(0.72, 1.06, length(uv * vec2(0.96, 1.04)));
-  float edgeMask = edgeFadeX * edgeFadeY * clamp(cornerReach + 0.28, 0.0, 1.0);
+  // Sample procedural feathered frost plumes from baked texture
+  vec3 tex = texture(uFrost, uv).rgb;
+  float plumeDensity = tex.r;
+  float plumeOrder = tex.g;
+  float plumeFacet = tex.b;
 
-  // Thin crystalline ice glaze hugging the corner/edges under the frost ferns
-  float cornerGlaze = (1.0 - smoothstep(0.0, 0.62, length(uv))) * growth * (isDark > 0.5 ? 0.34 : 0.42);
-  float density = max(rawDensity * growthMask, cornerGlaze * edgeMask);
+  // Organic creeping ice front perturbed by fractal frost grain
+  float frontCoord = clamp(mix(radial, edgeHug, 0.38) - (grain - 0.5) * 0.34, 0.0, 1.2);
+  float growLimit = 0.22 + growth * 0.68;
+  float iceSheet = (1.0 - smoothstep(growLimit - 0.34, growLimit + 0.05, frontCoord));
+
+  // Crisp frost-front rim band where tiny crystalline needles catch light
+  float crystalRim = smoothstep(growLimit - 0.20, growLimit - 0.04, frontCoord)
+      * (1.0 - smoothstep(growLimit - 0.04, growLimit + 0.08, frontCoord))
+      * smoothstep(0.36, 0.80, grain);
+
+  // Combine translucent frosted rime sheet + delicate feathered plumes + micro-ice grain
+  float plumeMask = 1.0 - smoothstep(growth - 0.12, growth + 0.08, plumeOrder);
+  float featherLayer = plumeDensity * plumeMask * (0.48 + 0.52 * grain);
+
+  // Strict outer patch fade so no rectangular border is ever visible
+  float patchFade = (1.0 - smoothstep(0.68, 0.99, uv.x)) * (1.0 - smoothstep(0.68, 0.99, uv.y));
+  float rimeBody = iceSheet * (0.34 + 0.44 * grain + 0.22 * fineCrystal);
+  float density = clamp((rimeBody * 0.78 + featherLayer * 0.52 + crystalRim * 0.46) * patchFade, 0.0, 1.0);
 
   // Warm-finger melting around up to 4 active touch spots
   float melt = 0.0;
@@ -86,29 +120,24 @@ void main() {
   melt = max(melt, computeHeat(fragPos, uTouch3));
   melt = clamp(melt, 0.0, 1.0);
 
-  // Subtle icy wet rim right around melting zone boundary
-  float meltRim = smoothstep(0.18, 0.55, melt) * (1.0 - smoothstep(0.55, 0.92, melt)) * density;
+  float meltRim = smoothstep(0.16, 0.52, melt) * (1.0 - smoothstep(0.52, 0.92, melt)) * density;
+  float alpha = clamp(density * (1.0 - melt * 0.96) * opacity, 0.0, 0.88);
 
-  float effectiveDensity = density * edgeMask * (1.0 - melt * 0.96);
-  float alpha = clamp(effectiveDensity * opacity, 0.0, 0.94);
+  // Delicate multi-phase ice crystal glints
+  float sparkleMask = smoothstep(0.66, 0.92, fineCrystal) * max(plumeFacet, crystalRim);
+  float glint = pow(max(0.0, sin(timeSec * 1.1 + grain * 24.0 + uv.x * 16.0)), 14.0);
+  float sparkle = sparkleMask * glint * uIceWhite.w * (1.0 - melt);
 
-  // Multi-phase delicate crystal facet glints
-  float phaseA = sin(timeSec * 1.15 + order * 37.0 + uv.x * 19.0);
-  float phaseB = sin(timeSec * 0.78 - order * 29.0 + uv.y * 23.0);
-  float sparkle = facet * (pow(max(0.0, phaseA), 14.0) * 0.75 + pow(max(0.0, phaseB), 16.0) * 0.55)
-      * uIceWhite.w * (1.0 - melt);
-
-  // In light mode, keep frost edges distinctly cool ice-blue so white branches pop clearly
-  float rimFactor = smoothstep(0.10, 0.44, rawDensity) * (1.0 - smoothstep(0.44, 0.85, rawDensity));
-  vec3 baseColor = mix(uIceBlue.rgb, uIceWhite.rgb, clamp(facet * 0.82 + rawDensity * 0.25, 0.0, 1.0));
+  // Layered icy glass shading: deeper cool ice blue in thick frost core, crisp snow-white ridges
+  float ridge = clamp(crystalRim * 0.75 + plumeFacet * 0.48 + fineCrystal * 0.24, 0.0, 1.0);
+  vec3 color = mix(uIceBlue.rgb, uIceWhite.rgb, ridge);
   if (isDark < 0.5) {
-    baseColor = mix(baseColor, uIceBlue.rgb * 0.86, rimFactor * 0.48);
-  } else {
-    baseColor = mix(baseColor, uIceWhite.rgb, rimFactor * 0.20);
+    // Light mode: slightly cooler glacier tint so frost reads unmistakably against bright pages
+    color = mix(uIceBlue.rgb * 0.88, uIceWhite.rgb, ridge * 0.62);
   }
-  baseColor += uIceWhite.rgb * (sparkle * 0.42 + meltRim * 0.26);
-  baseColor = clamp(baseColor, vec3(0.0), vec3(1.0));
+  color += uIceWhite.rgb * (sparkle * 0.52 + meltRim * 0.28);
+  color = clamp(color, vec3(0.0), vec3(1.0));
 
   float outAlpha = alpha * step(0.004, alpha);
-  fragColor = vec4(baseColor * outAlpha, outAlpha);
+  fragColor = vec4(color * outAlpha, outAlpha);
 }
