@@ -79,10 +79,9 @@ class _MergingFlake {
   final double startOpacity;
   final double normDockX;
   final double totalMass;
-  final int atlasIndex;
-  double age;
-  final double duration;
-  double deposited;
+  double age = 0.0;
+  final double duration = 0.21;
+  double deposited = 0.0;
 
   _MergingFlake({
     required this.x,
@@ -91,10 +90,6 @@ class _MergingFlake {
     required this.startOpacity,
     required this.normDockX,
     required this.totalMass,
-    required this.atlasIndex,
-    this.age = 0.0,
-    this.duration = 0.21,
-    this.deposited = 0.0,
   });
 }
 
@@ -524,7 +519,6 @@ class WinterFestiveScene {
                 startOpacity: f.opacity,
                 normDockX: normX,
                 totalMass: mass,
-                atlasIndex: f.atlasIndex,
               ),
             );
           } else {
