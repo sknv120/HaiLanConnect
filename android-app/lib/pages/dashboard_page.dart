@@ -16,11 +16,13 @@ import 'profiles_settings_page.dart';
 class DashboardPage extends StatelessWidget {
   final BridgeController controller;
   final ValueChanged<int> onSwitchTab;
+  final VoidCallback? onFestiveCelebrate;
 
   const DashboardPage({
     super.key,
     required this.controller,
     required this.onSwitchTab,
+    this.onFestiveCelebrate,
   });
 
   @override
@@ -43,8 +45,17 @@ class DashboardPage extends StatelessWidget {
         physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
         padding: EdgeInsets.fromLTRB(16, topPad + 4, 16, bottomPad + 16),
         children: [
-          // 1. Hero Server Connection Card (borderless 34dp superellipse + FlNotchedBadge)
-          AtomicReveal(index: 0, child: _buildHeroCard(context)),
+          // 1. Hero Server Connection Card (long-press triggers holiday burst when seasonal effects active)
+          AtomicReveal(
+            index: 0,
+            child: GestureDetector(
+              onLongPress: (controller.festiveEffectsEnabled &&
+                      controller.activeHoliday != null)
+                  ? onFestiveCelebrate
+                  : null,
+              child: _buildHeroCard(context),
+            ),
+          ),
 
           if (profile == null) ...[
             const SizedBox(height: 14),

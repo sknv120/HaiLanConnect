@@ -11,6 +11,7 @@ import '../widgets/fl_controls.dart';
 import '../widgets/fl_navigation_dock.dart';
 import '../widgets/fl_toast.dart';
 import '../widgets/tls_trust_sheet.dart';
+import '../widgets/update_sheet.dart';
 
 /// Opens the ultra-clean 3-field FlClash floating sheet to add or edit a Paper server:
 /// Address + Port + Auth Token (from `plugins/HaiLanConnect/config.yml`).
@@ -703,6 +704,27 @@ class ProfilesSettingsPage extends StatelessWidget {
               onChanged: controller.setPureBlack,
             ),
 
+            // Seasonal festive ambient & interactive easter eggs toggle
+            _SettingsSwitchRow(
+              icon: controller.activeHoliday?.icon ?? Icons.celebration_outlined,
+              title: '节日氛围彩蛋',
+              subtitle: controller.activeHoliday != null
+                  ? '当前节日：${controller.activeHoliday!.name}（点击顶栏节日徽章或长按卡片触发互动）'
+                  : '在冬雪、新年、春节、端午、中秋、国庆等节日期间自动呈现',
+              value: controller.festiveEffectsEnabled,
+              onChanged: controller.setFestiveEffectsEnabled,
+            ),
+
+            // Optional holiday accent color override (only shown during active holiday dates)
+            if (controller.festiveEffectsEnabled && controller.activeHoliday != null)
+              _SettingsSwitchRow(
+                icon: Icons.palette_outlined,
+                title: '节日限定配色（${controller.activeHoliday!.name}）',
+                subtitle: '临时应用当前节日强调色与氛围微光，关闭或节后自动恢复原主题',
+                value: controller.festiveAccentEnabled,
+                onChanged: controller.setFestiveAccentEnabled,
+              ),
+
             // Dynamic Material You color toggle
             _SettingsSwitchRow(
               icon: Icons.color_lens_outlined,
@@ -775,14 +797,79 @@ class ProfilesSettingsPage extends StatelessWidget {
 
         const SizedBox(height: 20),
 
-        // 3. About Section
-        const FlSectionHeader(title: '关于'),
+        // 3. About & Check for Updates Section
+        const FlSectionHeader(title: '关于与更新'),
         FlGroupedCard(
+          dividerIndent: 16,
+          showShadow: true,
           children: [
+            FlPressSurface(
+              borderRadius: 0,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              onTap: controller.checkingUpdate
+                  ? null
+                  : () async {
+                      final res = await controller.checkForUpdates(silent: false);
+                      if (!context.mounted) return;
+                      if (res != null) {
+                        await showUpdateSheet(
+                          context,
+                          controller: controller,
+                          result: res,
+                        );
+                      } else {
+                        FlToast.error(
+                          context,
+                          controller.updateCheckError ?? '检查更新失败，请检查网络连接',
+                        );
+                      }
+                    },
+              child: Row(
+                children: [
+                  CookieBadge(
+                    active: controller.latestUpdateResult?.hasAnyUpdate ?? false,
+                    icon: Icons.system_update_rounded,
+                    size: 38,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('检查更新', style: FlText.subheadline(context, emphasized: true)),
+                        const SizedBox(height: 2),
+                        Text(
+                          controller.connectedPluginVersion != null
+                              ? '客户端 v${controller.appVersion} · 插件 v${controller.connectedPluginVersion}'
+                              : '当前客户端 v${controller.appVersion}',
+                          style: FlText.caption(context),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  if (controller.checkingUpdate)
+                    const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  else if (controller.latestUpdateResult?.hasAnyUpdate == true) ...[
+                    FlStatusPill(
+                      label: 'v${controller.latestUpdateResult!.release.version}',
+                      tone: FlPillTone.primary,
+                    ),
+                    const SizedBox(width: 4),
+                    Icon(Icons.chevron_right_rounded, size: 18, color: scheme.onSurfaceVariant),
+                  ] else
+                    Icon(Icons.chevron_right_rounded, size: 18, color: scheme.onSurfaceVariant),
+                ],
+              ),
+            ),
             Padding(
               padding: const EdgeInsets.all(16),
               child: Text(
-                'HaiLanConnect v1.0.3 · Liquid Glass & Zero-Trust TLS\n配合 Paper 1.21.x 插件 HaiLanConnect 使用，内置端到端 TLS + TOFU 证书指纹固定、Android Keystore 硬件加密密钥存储与三级角色分级，实时监控 VPS CPU / 内存 / 负载热力图 / 运行时长与 TPS，并集成 Vault 经济、LuckPerms 权限组、多封禁插件联动、白名单管理、玩家控制与流式控制台。',
+                'HaiLanConnect v${controller.appVersion} · Liquid Glass & Zero-Trust TLS\n配合 Paper 1.21.x 插件 HaiLanConnect 使用，内置端到端 TLS + TOFU 证书指纹固定、Android Keystore 硬件加密密钥存储与三级角色分级，实时监控 VPS CPU / 内存 / 负载热力图 / 运行时长与 TPS，并集成 Vault 经济、LuckPerms 权限组、多封禁插件联动、白名单管理、玩家控制与流式控制台。',
                 style: FlText.footnote(context).copyWith(height: 1.55),
               ),
             ),

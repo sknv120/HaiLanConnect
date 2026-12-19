@@ -38,9 +38,9 @@ class HaiLanConnectApp extends StatelessWidget {
         return DynamicColorBuilder(
           builder: (ColorScheme? lightDynamic, ColorScheme? darkDynamic) {
             final ColorScheme? activeLightDynamic =
-                controller.useDynamicColor ? lightDynamic : null;
+                controller.effectiveUseDynamicColor ? lightDynamic : null;
             final ColorScheme? activeDarkDynamic =
-                controller.useDynamicColor ? darkDynamic : null;
+                controller.effectiveUseDynamicColor ? darkDynamic : null;
 
             return LiquidGlassScope(
               enabled: controller.liquidGlassEnabled,

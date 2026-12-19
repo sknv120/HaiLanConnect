@@ -15,8 +15,10 @@ import '../models/system_metrics.dart';
 import '../theme/flclash_theme.dart';
 import 'api_client.dart';
 import 'demo_bridge_client.dart';
+import 'festive_service.dart';
 import 'tls_http_client.dart';
 import 'token_storage.dart';
+import 'update_service.dart';
 
 enum BridgeConnectionState {
   disconnected,
@@ -35,14 +37,24 @@ class BridgeController extends ChangeNotifier {
   static const _kSeedIndexKey = 'lj_seed_index_v1';
   static const _kLiquidGlassKey = 'lj_liquid_glass_v1';
   static const _kLiquidGlassHighQualityKey = 'lj_liquid_glass_hq_v1';
+  static const _kFestiveEffectsKey = 'lj_festive_effects_v1';
+  static const _kFestiveAccentKey = 'lj_festive_accent_v1';
+  static const _kIgnoredUpdateVersionKey = 'lj_ignored_update_v1';
 
   static const int _maxSamples = 60;
   static const int _maxConsoleLogs = 600;
 
   final TokenStorage _tokenStorage;
+  final UpdateService updateService;
+  final DateTime Function() _nowProvider;
 
-  BridgeController({TokenStorage? tokenStorage})
-      : _tokenStorage = tokenStorage ?? const SecureTokenStorage();
+  BridgeController({
+    TokenStorage? tokenStorage,
+    UpdateService? updateService,
+    DateTime Function()? nowProvider,
+  })  : _tokenStorage = tokenStorage ?? const SecureTokenStorage(),
+        updateService = updateService ?? const UpdateService(),
+        _nowProvider = nowProvider ?? DateTime.now;
 
   // Appearance state (uses dedicated notifier so MaterialApp never rebuilds on logs/metrics)
   final ValueNotifier<int> appearanceRevision = ValueNotifier<int>(0);
@@ -52,6 +64,17 @@ class BridgeController extends ChangeNotifier {
   int seedColorIndex = 0;
   bool liquidGlassEnabled = true;
   bool liquidGlassHighQuality = true;
+  bool festiveEffectsEnabled = true;
+  bool festiveAccentEnabled = false;
+
+  // App & update state
+  String appVersion = UpdateService.fallbackAppVersion;
+  String? connectedPluginVersion;
+  UpdateCheckResult? latestUpdateResult;
+  bool checkingUpdate = false;
+  String? updateCheckError;
+  String? ignoredUpdateVersion;
+  bool _updateBannerDismissed = false;
 
   // Profiles state
   List<ServerProfile> profiles = [];
@@ -100,8 +123,25 @@ class BridgeController extends ChangeNotifier {
   bool loadingWhitelist = false;
   String? whitelistError;
 
-  Color get seedColor =>
-      FlClashTheme.presets[seedColorIndex.clamp(0, FlClashTheme.presets.length - 1)].color;
+  FestiveThemeInfo? get activeHoliday => FestiveCalendar.resolve(_nowProvider());
+
+  bool get isFestiveAccentApplied =>
+      festiveEffectsEnabled && festiveAccentEnabled && activeHoliday != null;
+
+  bool get effectiveUseDynamicColor => useDynamicColor && !isFestiveAccentApplied;
+
+  Color get seedColor => isFestiveAccentApplied
+      ? activeHoliday!.accentColor
+      : FlClashTheme.presets[seedColorIndex.clamp(0, FlClashTheme.presets.length - 1)].color;
+
+  bool get hasVisibleUpdateBanner {
+    final res = latestUpdateResult;
+    if (res == null || !res.hasAnyUpdate || _updateBannerDismissed) return false;
+    if (ignoredUpdateVersion != null && ignoredUpdateVersion == res.release.version) {
+      return false;
+    }
+    return true;
+  }
 
   AuthRole get currentRole => authInfo?.role ?? AuthRole.admin;
   bool get canReadConsole => currentRole.canReadConsole;
@@ -135,7 +175,7 @@ class BridgeController extends ChangeNotifier {
       connectionState == BridgeConnectionState.connecting ||
       connectionState == BridgeConnectionState.reconnecting;
 
-  Future<void> initialize({bool autoConnect = true}) async {
+  Future<void> initialize({bool autoConnect = true, bool? checkUpdates}) async {
     final prefs = await SharedPreferences.getInstance();
 
     final modeIndex = prefs.getInt(_kThemeModeKey) ?? 0;
@@ -145,6 +185,14 @@ class BridgeController extends ChangeNotifier {
     seedColorIndex = prefs.getInt(_kSeedIndexKey) ?? 0;
     liquidGlassEnabled = prefs.getBool(_kLiquidGlassKey) ?? true;
     liquidGlassHighQuality = prefs.getBool(_kLiquidGlassHighQualityKey) ?? true;
+    festiveEffectsEnabled = prefs.getBool(_kFestiveEffectsKey) ?? true;
+    festiveAccentEnabled = prefs.getBool(_kFestiveAccentKey) ?? false;
+    ignoredUpdateVersion = prefs.getString(_kIgnoredUpdateVersionKey);
+
+    final nativeVer = await updateService.platformUpdater.getAppVersion();
+    if (nativeVer != null && nativeVer.versionName.isNotEmpty) {
+      appVersion = normalizeVersionString(nativeVer.versionName);
+    }
     appearanceRevision.value++;
 
     final rawProfiles = prefs.getString(_kProfilesKey);
@@ -196,6 +244,9 @@ class BridgeController extends ChangeNotifier {
     if (autoConnect && activeProfile != null) {
       unawaited(connect());
     }
+    if (checkUpdates ?? autoConnect) {
+      unawaited(checkForUpdates(silent: true));
+    }
   }
 
   Future<void> setThemeMode(ThemeMode mode) async {
@@ -244,6 +295,67 @@ class BridgeController extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_kLiquidGlassHighQualityKey, value);
+  }
+
+  Future<void> setFestiveEffectsEnabled(bool value) async {
+    festiveEffectsEnabled = value;
+    appearanceRevision.value++;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kFestiveEffectsKey, value);
+  }
+
+  Future<void> setFestiveAccentEnabled(bool value) async {
+    festiveAccentEnabled = value;
+    appearanceRevision.value++;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kFestiveAccentKey, value);
+  }
+
+  Future<UpdateCheckResult?> checkForUpdates({bool silent = false}) async {
+    if (checkingUpdate) return latestUpdateResult;
+    checkingUpdate = true;
+    if (!silent) {
+      updateCheckError = null;
+      notifyListeners();
+    }
+    try {
+      final result = await updateService.checkLatest(
+        currentAppVersion: appVersion,
+        connectedPluginVersion: isDemoMode ? null : connectedPluginVersion,
+      );
+      latestUpdateResult = result;
+      updateCheckError = null;
+      if (!silent) {
+        _updateBannerDismissed = false;
+      }
+      return result;
+    } catch (e) {
+      final cleaned = e.toString().replaceFirst(RegExp(r'^[A-Za-z]+Exception:\s*'), '');
+      if (!silent) {
+        updateCheckError = cleaned;
+      }
+      return null;
+    } finally {
+      checkingUpdate = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> ignoreUpdateVersion(String version) async {
+    final norm = normalizeVersionString(version);
+    ignoredUpdateVersion = norm;
+    _updateBannerDismissed = true;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kIgnoredUpdateVersionKey, norm);
+  }
+
+  void dismissUpdateBanner() {
+    if (_updateBannerDismissed) return;
+    _updateBannerDismissed = true;
+    notifyListeners();
   }
 
   Future<void> saveProfile(
@@ -354,6 +466,7 @@ class BridgeController extends ChangeNotifier {
   void _resetServerData() {
     overview = null;
     authInfo = null;
+    connectedPluginVersion = null;
     pendingCertChallenge = null;
     metricHistory.clear();
     consoleLogs.clear();
@@ -382,6 +495,7 @@ class BridgeController extends ChangeNotifier {
 
     _resetServerData();
     isDemoMode = true;
+    connectedPluginVersion = appVersion;
     authInfo = const AuthInfo(tokenId: 'demo-admin', role: AuthRole.admin);
     final demo = DemoBridgeApiClient(
       onLogGenerated: (entry) {
@@ -667,6 +781,14 @@ class BridgeController extends ChangeNotifier {
         case 'hello':
           if (data is Map) {
             final map = Map<String, dynamic>.from(data);
+            final pVer = (map['pluginVersion'] ?? '').toString().trim();
+            if (pVer.isNotEmpty) {
+              connectedPluginVersion = normalizeVersionString(pVer);
+              if (latestUpdateResult != null) {
+                latestUpdateResult =
+                    latestUpdateResult!.withPluginVersion(connectedPluginVersion);
+              }
+            }
             if (map['auth'] is Map) {
               authInfo = AuthInfo.fromJson(Map<String, dynamic>.from(map['auth'] as Map));
             }

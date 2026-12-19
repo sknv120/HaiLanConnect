@@ -1,13 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../services/bridge_controller.dart';
+import '../services/festive_service.dart';
 import '../theme/flclash_theme.dart';
 import '../widgets/elastic_motion.dart';
+import '../widgets/festive_overlay.dart';
 import '../widgets/fl_controls.dart';
 import '../widgets/fl_navigation_dock.dart';
 import '../widgets/fl_toast.dart';
 import '../widgets/liquid_glass.dart';
 import '../widgets/tls_trust_sheet.dart';
+import '../widgets/update_sheet.dart';
 import 'console_page.dart';
 import 'dashboard_page.dart';
 import 'players_page.dart';
@@ -55,6 +59,7 @@ class _HomeShellState extends State<HomeShell>
   ];
 
   late final AnimationController _switchAnim;
+  final FestiveEffectController _festiveEffectCtrl = FestiveEffectController();
   late final List<bool> _mountedTabs;
   late int _tabIndex;
   late int _prevIndex;
@@ -88,8 +93,37 @@ class _HomeShellState extends State<HomeShell>
   @override
   void dispose() {
     widget.controller.removeListener(_onControllerChanged);
+    _festiveEffectCtrl.dispose();
     _switchAnim.dispose();
     super.dispose();
+  }
+
+  void _triggerFestiveCelebrate({Offset origin = const Offset(0.80, 0.10)}) {
+    final holiday = widget.controller.activeHoliday;
+    if (!widget.controller.festiveEffectsEnabled || holiday == null) return;
+    HapticFeedback.lightImpact();
+    _festiveEffectCtrl.triggerBurst(normalizedOrigin: origin, count: 34, boost: true);
+    final greeting = holiday.greetingForTap(_festiveEffectCtrl.nextTapIndex());
+    FlToast.info(context, greeting);
+  }
+
+  void _openFestiveSheet(FestiveThemeInfo holiday) {
+    HapticFeedback.mediumImpact();
+    showFestiveAccentSheet(
+      context,
+      holiday: holiday,
+      accentEnabled: widget.controller.festiveAccentEnabled,
+      onAccentChanged: (enabled) async {
+        await widget.controller.setFestiveAccentEnabled(enabled);
+        if (mounted) {
+          FlToast.success(
+            context,
+            enabled ? '已启用「${holiday.name}」限定配色' : '已恢复你的自定义主题配色',
+          );
+        }
+      },
+      onCelebrate: () => _triggerFestiveCelebrate(origin: const Offset(0.5, 0.35)),
+    );
   }
 
   void _onControllerChanged() {
@@ -175,7 +209,12 @@ class _HomeShellState extends State<HomeShell>
             listenable: isActive ? ctrl : _idleListenable,
             builder: (context, _) {
               return switch (i) {
-                0 => DashboardPage(controller: ctrl, onSwitchTab: _switchTab),
+                0 => DashboardPage(
+                      controller: ctrl,
+                      onSwitchTab: _switchTab,
+                      onFestiveCelebrate: () =>
+                          _triggerFestiveCelebrate(origin: const Offset(0.50, 0.24)),
+                    ),
                 1 => PlayersPage(controller: ctrl),
                 2 => ConsolePage(controller: ctrl),
                 _ => ProfilesSettingsPage(controller: ctrl),
@@ -252,16 +291,132 @@ class _HomeShellState extends State<HomeShell>
       listenable: ctrl,
       builder: (context, _) {
         final statusButton = _buildLiveStatusButton(context, ctrl);
+        final festiveButton = _buildFestiveBadgeButton(context, ctrl);
         final showRefresh = isWide || _tabIndex != 3;
         return Row(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (festiveButton != null) festiveButton,
+            if (festiveButton != null && (statusButton != null || showRefresh))
+              const SizedBox(width: 8),
             if (statusButton != null) statusButton,
             if (statusButton != null && showRefresh) const SizedBox(width: 8),
             if (showRefresh) refreshButton,
           ],
         );
       },
+    );
+
+    final Widget festiveOverlayLayer = ListenableBuilder(
+      listenable: ctrl.appearanceRevision,
+      builder: (context, _) => FestiveOverlay(
+        holiday: ctrl.activeHoliday,
+        enabled: ctrl.festiveEffectsEnabled,
+        accentGlowActive: ctrl.isFestiveAccentApplied,
+        controller: _festiveEffectCtrl,
+      ),
+    );
+
+    final Widget topUpdateCapsule = Positioned(
+      top: FlFloatingHeader.topClearance(context) + 2,
+      left: 16,
+      right: 16,
+      child: ListenableBuilder(
+        listenable: ctrl,
+        builder: (context, _) {
+          if (!ctrl.hasVisibleUpdateBanner || ctrl.latestUpdateResult == null) {
+            return const SizedBox.shrink();
+          }
+          final res = ctrl.latestUpdateResult!;
+          final label = res.hasAppUpdate && res.hasPluginUpdate
+              ? '发现新版本 v${res.release.version}（客户端与插件均可更新）'
+              : (res.hasAppUpdate
+                  ? '发现新版本 v${res.release.version}'
+                  : '服务端插件可更新至 v${res.release.version}');
+          return Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: Material(
+                type: MaterialType.transparency,
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+                  decoration: ShapeDecoration(
+                    color: scheme.brightness == Brightness.dark
+                        ? const Color(0xF0222631)
+                        : const Color(0xF6FFFFFF),
+                    shape: FlShape.full,
+                    shadows: FlShadows.dock(context),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 28,
+                        height: 28,
+                        decoration: BoxDecoration(
+                          color: scheme.primaryContainer,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          Icons.system_update_rounded,
+                          size: 16,
+                          color: scheme.onPrimaryContainer,
+                        ),
+                      ),
+                      const SizedBox(width: 9),
+                      Expanded(
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: FlText.caption(context, emphasized: true, color: scheme.onSurface),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      ElasticPress(
+                        onTap: () {
+                          ctrl.dismissUpdateBanner();
+                          showUpdateSheet(context, controller: ctrl, result: res);
+                        },
+                        child: Container(
+                          height: 28,
+                          padding: const EdgeInsets.symmetric(horizontal: 11),
+                          alignment: Alignment.center,
+                          decoration: ShapeDecoration(
+                            color: scheme.primary,
+                            shape: FlShape.full,
+                          ),
+                          child: Text(
+                            '查看',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: scheme.onPrimary,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 2),
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: ctrl.dismissUpdateBanner,
+                        child: Padding(
+                          padding: const EdgeInsets.all(6),
+                          child: Icon(
+                            Icons.close_rounded,
+                            size: 16,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
     );
 
     if (isWide) {
@@ -314,6 +469,7 @@ class _HomeShellState extends State<HomeShell>
                     child: Stack(
                       children: [
                         Positioned.fill(child: crossFadeBody),
+                        Positioned.fill(child: festiveOverlayLayer),
                         Positioned(
                           top: 0,
                           left: 0,
@@ -323,6 +479,7 @@ class _HomeShellState extends State<HomeShell>
                             actions: [liveHeaderActions],
                           ),
                         ),
+                        topUpdateCapsule,
                       ],
                     ),
                   ),
@@ -350,6 +507,9 @@ class _HomeShellState extends State<HomeShell>
                 // 1. Full-bleed scrolling pages running under BOTH floating top bar & bottom glass dock
                 Positioned.fill(child: crossFadeBody),
 
+                // 1b. Non-interactive seasonal ambient particle & burst overlay
+                Positioned.fill(child: festiveOverlayLayer),
+
                 // 2. Floating transparent top header with 8-step vertical mist scrim + glass buttons
                 Positioned(
                   top: 0,
@@ -360,6 +520,9 @@ class _HomeShellState extends State<HomeShell>
                     actions: [liveHeaderActions],
                   ),
                 ),
+
+                // 2b. Non-blocking top update capsule (never obscures bottom dock)
+                topUpdateCapsule,
 
                 // 3. Soft bottom edge mist scrim behind the floating dock's safe-area gap
                 if (!keyboardOpen)
@@ -475,6 +638,22 @@ class _HomeShellState extends State<HomeShell>
       tintColor: tint,
       foregroundColor: fg,
       onTap: () => ctrl.toggleConnection(),
+    );
+  }
+
+  Widget? _buildFestiveBadgeButton(BuildContext context, BridgeController ctrl) {
+    final holiday = ctrl.activeHoliday;
+    if (!ctrl.festiveEffectsEnabled || holiday == null) return null;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tint = holiday.accentColor.withValues(alpha: isDark ? 0.34 : 0.16);
+    final fg = isDark ? holiday.secondaryGlowColor : holiday.accentColor;
+    return FlGlassBarButton(
+      icon: holiday.icon,
+      tooltip: '${holiday.name}（轻点触发彩蛋，长按切换节日配色）',
+      tintColor: tint,
+      foregroundColor: fg,
+      onTap: () => _triggerFestiveCelebrate(origin: const Offset(0.76, 0.10)),
+      onLongPress: () => _openFestiveSheet(holiday),
     );
   }
 }

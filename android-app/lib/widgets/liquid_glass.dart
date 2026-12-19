@@ -586,6 +586,7 @@ class FlGlassBarButton extends StatelessWidget {
   final String? label;
   final String tooltip;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
   final Color? tintColor;
   final Color? foregroundColor;
 
@@ -595,6 +596,7 @@ class FlGlassBarButton extends StatelessWidget {
     required this.tooltip,
     this.label,
     this.onTap,
+    this.onLongPress,
     this.tintColor,
     this.foregroundColor,
   });
@@ -607,45 +609,48 @@ class FlGlassBarButton extends StatelessWidget {
         : LiquidGlassStyle.regular(scheme);
     final fg = foregroundColor ?? scheme.onSurface;
 
-    return Tooltip(
-      message: tooltip,
-      child: ElasticPress(
-        onTap: onTap,
-        allowDragPull: true,
-        maxScaleBoost: 0.14,
-        child: SizedBox(
-          height: 44,
-          width: label == null ? 44 : null,
-          child: LiquidGlassPane(
-            style: style,
-            borderRadius: FlCorner.full,
-            shadows: FlShadows.dock(context),
-            group: _barGroup,
-            holdPadding: 12.0,
-            padding: label == null
-                ? EdgeInsets.zero
-                : const EdgeInsets.symmetric(horizontal: 14),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(icon, size: 20, color: fg),
-                if (label != null) ...[
-                  const SizedBox(width: 6),
-                  Text(
-                    label!,
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w600,
-                      color: fg,
-                    ),
+    final button = ElasticPress(
+      onTap: onTap,
+      onLongPress: onLongPress,
+      allowDragPull: true,
+      maxScaleBoost: 0.14,
+      child: SizedBox(
+        height: 44,
+        width: label == null ? 44 : null,
+        child: LiquidGlassPane(
+          style: style,
+          borderRadius: FlCorner.full,
+          shadows: FlShadows.dock(context),
+          group: _barGroup,
+          holdPadding: 12.0,
+          padding: label == null
+              ? EdgeInsets.zero
+              : const EdgeInsets.symmetric(horizontal: 14),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 20, color: fg),
+              if (label != null) ...[
+                const SizedBox(width: 6),
+                Text(
+                  label!,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: fg,
                   ),
-                ],
+                ),
               ],
-            ),
+            ],
           ),
         ),
       ),
     );
+
+    if (onLongPress != null) {
+      return Semantics(button: true, label: tooltip, child: button);
+    }
+    return Tooltip(message: tooltip, child: button);
   }
 }
