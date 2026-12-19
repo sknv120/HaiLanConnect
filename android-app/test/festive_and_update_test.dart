@@ -240,7 +240,10 @@ void main() {
       expect(find.text('忽略此版本提醒'), findsOneWidget);
 
       // Dismiss sheet & unmount cleanly so repeating festive ticker tears down
+      await tester.ensureVisible(find.text('忽略此版本提醒'));
+      await tester.pump();
       await tester.tap(find.text('忽略此版本提醒'));
+      await tester.pump();
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
       for (int i = 0; i < 6; i++) {
         await tester.pump(const Duration(milliseconds: 90));

@@ -83,6 +83,7 @@ class _FestiveOverlayState extends State<FestiveOverlay>
   double _clockSec = 0.0;
   double _flurryBoost = 0.0;
   Size _viewport = Size.zero;
+  bool _tickerModeEnabled = true;
 
   bool get _isActive => widget.enabled && widget.holiday != null;
 
@@ -91,7 +92,6 @@ class _FestiveOverlayState extends State<FestiveOverlay>
     super.initState();
     widget.controller.addListener(_onEffectRequested);
     _seedAmbient();
-    _syncTicker();
   }
 
   @override
@@ -112,6 +112,7 @@ class _FestiveOverlayState extends State<FestiveOverlay>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _tickerModeEnabled = TickerMode.valuesOf(context).enabled;
     _syncTicker();
   }
 
@@ -124,7 +125,7 @@ class _FestiveOverlayState extends State<FestiveOverlay>
   }
 
   void _syncTicker() {
-    final shouldTick = _isActive && TickerMode.valuesOf(context).enabled;
+    final shouldTick = _isActive && _tickerModeEnabled;
     if (shouldTick) {
       if (_ticker == null) {
         _lastElapsed = Duration.zero;
