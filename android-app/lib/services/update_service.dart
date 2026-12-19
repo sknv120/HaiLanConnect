@@ -287,7 +287,7 @@ class _ParsedSemVer {
 class UpdateService {
   static const String repoOwner = 'sknv120';
   static const String repoName = 'HaiLanConnect';
-  static const String fallbackAppVersion = '1.0.5';
+  static const String fallbackAppVersion = '1.0.6';
   static const String releasesPageUrl =
       'https://github.com/$repoOwner/$repoName/releases';
   static const String latestReleaseApiUrl =
