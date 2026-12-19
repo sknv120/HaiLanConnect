@@ -39,6 +39,7 @@ class BridgeController extends ChangeNotifier {
   static const _kLiquidGlassHighQualityKey = 'lj_liquid_glass_hq_v1';
   static const _kFestiveEffectsKey = 'lj_festive_effects_v1';
   static const _kFestiveAccentKey = 'lj_festive_accent_v1';
+  static const _kFestiveIntensityKey = 'lj_festive_intensity_v1';
   static const _kIgnoredUpdateVersionKey = 'lj_ignored_update_v1';
 
   static const int _maxSamples = 60;
@@ -66,6 +67,7 @@ class BridgeController extends ChangeNotifier {
   bool liquidGlassHighQuality = true;
   bool festiveEffectsEnabled = true;
   bool festiveAccentEnabled = false;
+  FestiveIntensity festiveIntensity = FestiveIntensity.balanced;
 
   // App & update state
   String appVersion = UpdateService.fallbackAppVersion;
@@ -187,6 +189,9 @@ class BridgeController extends ChangeNotifier {
     liquidGlassHighQuality = prefs.getBool(_kLiquidGlassHighQualityKey) ?? true;
     festiveEffectsEnabled = prefs.getBool(_kFestiveEffectsKey) ?? true;
     festiveAccentEnabled = prefs.getBool(_kFestiveAccentKey) ?? false;
+    festiveIntensity = FestiveIntensity.fromIndex(
+      prefs.getInt(_kFestiveIntensityKey) ?? FestiveIntensity.balanced.index,
+    );
     ignoredUpdateVersion = prefs.getString(_kIgnoredUpdateVersionKey);
 
     final nativeVer = await updateService.platformUpdater.getAppVersion();
@@ -311,6 +316,15 @@ class BridgeController extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_kFestiveAccentKey, value);
+  }
+
+  Future<void> setFestiveIntensity(FestiveIntensity value) async {
+    if (festiveIntensity == value) return;
+    festiveIntensity = value;
+    appearanceRevision.value++;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_kFestiveIntensityKey, value.index);
   }
 
   Future<UpdateCheckResult?> checkForUpdates({bool silent = false}) async {

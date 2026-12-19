@@ -26,3 +26,4 @@ flutter:
   uses-material-design: true
   shaders:
     - shaders/hailan_glass.frag
+    - shaders/festive_frost.frag

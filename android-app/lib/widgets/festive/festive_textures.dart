@@ -1,0 +1,377 @@
+import 'dart:async';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+import 'package:flutter/material.dart';
+
+/// Holds procedurally baked offscreen winter textures and the optional GLSL frost program.
+/// Baked ONCE asynchronously so runtime frames pay zero fractal generation overhead.
+class FestiveWinterAssets {
+  static const String frostShaderAsset = 'shaders/festive_frost.frag';
+  static const int frostTexSize = 256;
+  static const int snowTileSize = 64;
+  static const int snowAtlasCols = 8;
+
+  static ui.FragmentProgram? _frostProgram;
+  static bool _shaderFailed = false;
+  static ui.Image? _frostDataImage;
+  static ui.Image? _snowAtlasImage;
+  static Future<void>? _loadingFuture;
+
+  static ui.FragmentProgram? get frostProgram => _frostProgram;
+  static ui.Image? get frostDataImage => _frostDataImage;
+  static ui.Image? get snowAtlasImage => _snowAtlasImage;
+
+  static bool get isShaderReady => _frostProgram != null && _frostDataImage != null;
+  static bool get isSnowAtlasReady => _snowAtlasImage != null;
+
+  /// Preloads the frost GLSL program and bakes both procedural offscreen textures once.
+  static Future<void> ensureLoaded({bool enableShader = true}) {
+    if ((_frostDataImage != null && _snowAtlasImage != null) &&
+        (!enableShader || _frostProgram != null || _shaderFailed)) {
+      return Future<void>.value();
+    }
+    _loadingFuture ??= _loadAll(enableShader: enableShader).whenComplete(() {
+      _loadingFuture = null;
+    });
+    return _loadingFuture!;
+  }
+
+  static Future<void> _loadAll({required bool enableShader}) async {
+    final tasks = <Future<void>>[];
+    if (enableShader && _frostProgram == null && !_shaderFailed) {
+      tasks.add(
+        ui.FragmentProgram.fromAsset(frostShaderAsset).then((prog) {
+          _frostProgram = prog;
+        }).catchError((_) {
+          _shaderFailed = true;
+        }),
+      );
+    }
+    if (_frostDataImage == null) {
+      tasks.add(_bakeFrostDataImage().then((img) => _frostDataImage = img));
+    }
+    if (_snowAtlasImage == null) {
+      tasks.add(_bakeSnowAtlasImage().then((img) => _snowAtlasImage = img));
+    }
+    await Future.wait(tasks);
+  }
+
+  /// Generates a 256x256 opaque RGB data texture representing corner ice frost ferns:
+  /// - R channel: crystal density + thin corner ice glaze
+  /// - G channel: root-to-tip growth order (0 at corner -> 1 at outer tips)
+  /// - B channel: sharp crystalline facet specular intensity
+  static Future<ui.Image> _bakeFrostDataImage() async {
+    const size = frostTexSize;
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder, Rect.fromLTWH(0, 0, size.toDouble(), size.toDouble()));
+
+    // Base black background (R=0, G=1.0 growth order=far, B=0)
+    canvas.drawRect(
+      Rect.fromLTWH(0, 0, size.toDouble(), size.toDouble()),
+      Paint()..color = const Color.fromARGB(255, 0, 255, 0),
+    );
+
+    // Subtle corner glaze foundation encoded into R/G channels
+    final cornerShader = ui.Gradient.radial(
+      Offset.zero,
+      size * 0.72,
+      const [
+        Color.fromARGB(255, 138, 18, 95),
+        Color.fromARGB(255, 62, 92, 48),
+        Color.fromARGB(255, 0, 210, 0),
+      ],
+      const [0.0, 0.42, 1.0],
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(0, 0, size.toDouble(), size.toDouble()),
+      Paint()..shader = cornerShader,
+    );
+
+    // Paint multi-level 60-degree dendritic ice ferns radiating from corner (0,0) and edges
+    final branches = generateCornerFrostBranches(size.toDouble(), seed: 20261219);
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..isAntiAlias = true;
+
+    for (final b in branches) {
+      final orderByte = (b.order * 245.0).round().clamp(4, 250);
+      final densityByte = (b.density * 255.0).round().clamp(30, 255);
+      final facetByte = (b.facet * 255.0).round().clamp(20, 255);
+      paint
+        ..strokeWidth = b.width
+        ..color = Color.fromARGB(255, densityByte, orderByte, facetByte);
+      canvas.drawLine(b.start, b.end, paint);
+    }
+
+    // Tiny faceted ice crystals scattered along outer fern tips
+    final rng = math.Random(901225);
+    final dotPaint = Paint()..style = PaintingStyle.fill;
+    for (int i = 0; i < 65; i++) {
+      final t = rng.nextDouble();
+      final angle = rng.nextDouble() * math.pi * 0.5;
+      final dist = (0.14 + math.pow(t, 0.85) * 0.72) * size;
+      final cx = math.cos(angle) * dist;
+      final cy = math.sin(angle) * dist;
+      final orderByte = ((dist / (size * 0.92)) * 245.0).round().clamp(20, 250);
+      dotPaint.color = Color.fromARGB(255, 220, orderByte, 245);
+      canvas.drawCircle(Offset(cx, cy), 1.1 + rng.nextDouble() * 1.9, dotPaint);
+    }
+
+    final picture = recorder.endRecording();
+    final image = await picture.toImage(size, size);
+    picture.dispose();
+    return image;
+  }
+
+  /// Generates a 512x64 sprite atlas containing 8 snow tiles:
+  /// tiles 0..5 = ornate 6-branch dendritic ice crystals; tiles 6..7 = soft bokeh snow discs.
+  static Future<ui.Image> _bakeSnowAtlasImage() async {
+    const tile = snowTileSize;
+    const width = tile * snowAtlasCols;
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder, Rect.fromLTWH(0, 0, width.toDouble(), tile.toDouble()));
+    final paint = Paint()..isAntiAlias = true;
+
+    for (int idx = 0; idx < snowAtlasCols; idx++) {
+      final center = Offset(idx * tile + tile * 0.5, tile * 0.5);
+      canvas.save();
+      canvas.translate(center.dx, center.dy);
+      if (idx < 6) {
+        drawOrnateSnowCrystal(
+          canvas,
+          paint,
+          radius: tile * 0.40,
+          variant: idx,
+          color: Colors.white,
+          alpha: 1.0,
+        );
+      } else {
+        final softRadius = idx == 6 ? tile * 0.34 : tile * 0.26;
+        paint
+          ..style = PaintingStyle.fill
+          ..shader = ui.Gradient.radial(
+            Offset.zero,
+            softRadius,
+            const [
+              Color(0xFFFFFFFF),
+              Color(0xD8E8F6FF),
+              Color(0x00CBE7FF),
+            ],
+            const [0.0, 0.52, 1.0],
+          );
+        canvas.drawCircle(Offset.zero, softRadius, paint);
+        paint.shader = null;
+      }
+      canvas.restore();
+    }
+
+    final picture = recorder.endRecording();
+    final image = await picture.toImage(width, tile);
+    picture.dispose();
+    return image;
+  }
+
+  /// Generates deterministic 60-degree dendritic ice branches radiating from (0, 0)
+  /// inside a square of [extent] x [extent]. Reused by both texture baker and Canvas fallback.
+  static List<FrostBranchSegment> generateCornerFrostBranches(
+    double extent, {
+    int seed = 20261219,
+  }) {
+    final rng = math.Random(seed);
+    final out = <FrostBranchSegment>[];
+
+    // Primary stems fanning from the corner plus edge-hugging runners along top & side rims
+    final stems = <({Offset start, double angle, double len, double width, double baseOrder})>[
+      (start: Offset.zero, angle: 0.14, len: extent * 0.90, width: extent * 0.015, baseOrder: 0.04),
+      (start: Offset.zero, angle: 0.46, len: extent * 0.78, width: extent * 0.014, baseOrder: 0.06),
+      (start: Offset.zero, angle: 0.78, len: extent * 0.84, width: extent * 0.016, baseOrder: 0.05),
+      (start: Offset.zero, angle: 1.10, len: extent * 0.74, width: extent * 0.013, baseOrder: 0.07),
+      (start: Offset.zero, angle: 1.41, len: extent * 0.88, width: extent * 0.015, baseOrder: 0.04),
+      // Extra edge runners along top & left margins so edges crystallize continuously
+      (start: Offset(extent * 0.34, 0), angle: 0.28, len: extent * 0.52, width: extent * 0.012, baseOrder: 0.16),
+      (start: Offset(extent * 0.62, 0), angle: 0.42, len: extent * 0.34, width: extent * 0.010, baseOrder: 0.28),
+      (start: Offset(0, extent * 0.34), angle: 1.28, len: extent * 0.50, width: extent * 0.012, baseOrder: 0.17),
+      (start: Offset(0, extent * 0.62), angle: 1.15, len: extent * 0.34, width: extent * 0.010, baseOrder: 0.29),
+    ];
+
+    void growBranch(
+      Offset start,
+      double angle,
+      double len,
+      double width,
+      double orderStart,
+      int depth,
+    ) {
+      if (len < extent * 0.025 || depth > 3) return;
+      const steps = 4;
+      var cur = start;
+      var curAngle = angle;
+      final segLen = len / steps;
+
+      for (int s = 0; s < steps; s++) {
+        final t0 = s / steps;
+        final t1 = (s + 1) / steps;
+        curAngle += (rng.nextDouble() - 0.5) * (depth == 0 ? 0.10 : 0.16);
+        final next = Offset(
+          cur.dx + math.cos(curAngle) * segLen,
+          cur.dy + math.sin(curAngle) * segLen,
+        );
+        final segOrder = (orderStart + t1 * (depth == 0 ? 0.56 : 0.26)).clamp(0.02, 0.98);
+        final segDensity = (1.0 - depth * 0.17 - t0 * 0.22).clamp(0.28, 0.96);
+        final segFacet = (0.55 + (s.isEven ? 0.35 : 0.15) - depth * 0.08).clamp(0.30, 1.0);
+        out.add(
+          FrostBranchSegment(
+            start: cur,
+            end: next,
+            width: math.max(0.75, width * (1.0 - t0 * 0.42)),
+            order: segOrder,
+            density: segDensity,
+            facet: segFacet,
+          ),
+        );
+
+        // Emit symmetrical 60-degree crystalline side needles with slight natural asymmetry
+        if (depth < 2 && s >= 0) {
+          final branchScale = (0.52 - t0 * 0.18) * (depth == 0 ? 1.0 : 0.72);
+          for (final sign in const [-1.0, 1.0]) {
+            if (depth == 1 && rng.nextDouble() < 0.28) continue;
+            final jitter = (rng.nextDouble() - 0.5) * 0.16;
+            final childAngle = curAngle + sign * (math.pi / 3.0 + jitter);
+            final childLen = len * branchScale * (0.78 + rng.nextDouble() * 0.36);
+            growBranch(
+              next,
+              childAngle,
+              childLen,
+              width * 0.66,
+              segOrder,
+              depth + 1,
+            );
+          }
+        }
+        cur = next;
+      }
+    }
+
+    for (final st in stems) {
+      growBranch(st.start, st.angle, st.len, st.width, st.baseOrder, 0);
+    }
+    return out;
+  }
+
+  /// Draws an ornate 6-fold dendritic snowflake with hexagonal core and 2-tier side needles.
+  static void drawOrnateSnowCrystal(
+    Canvas canvas,
+    Paint paint, {
+    required double radius,
+    required int variant,
+    required Color color,
+    required double alpha,
+  }) {
+    if (alpha <= 0.02 || radius <= 0.6) return;
+
+    // Subtle soft ice glow behind crystal
+    paint
+      ..style = PaintingStyle.fill
+      ..shader = ui.Gradient.radial(
+        Offset.zero,
+        radius * 1.12,
+        [
+          color.withValues(alpha: alpha * 0.26),
+          color.withValues(alpha: 0.0),
+        ],
+      );
+    canvas.drawCircle(Offset.zero, radius * 1.12, paint);
+    paint.shader = null;
+
+    paint
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..color = color.withValues(alpha: alpha);
+
+    final mainStroke = math.max(1.0, radius * (variant.isEven ? 0.105 : 0.09));
+    final sideStroke = math.max(0.8, mainStroke * 0.72);
+    final innerFrac = variant % 3 == 0 ? 0.38 : 0.44;
+    final outerFrac = variant % 2 == 0 ? 0.68 : 0.74;
+
+    for (int arm = 0; arm < 6; arm++) {
+      final a = arm * math.pi / 3.0;
+      final ca = math.cos(a);
+      final sa = math.sin(a);
+
+      // Main branch
+      paint.strokeWidth = mainStroke;
+      canvas.drawLine(Offset.zero, Offset(ca * radius, sa * radius), paint);
+
+      // Two symmetrical pairs of 60-degree side needles
+      paint.strokeWidth = sideStroke;
+      for (final pair in [
+        (frac: innerFrac, len: radius * 0.34),
+        (frac: outerFrac, len: radius * 0.22),
+      ]) {
+        final bx = ca * radius * pair.frac;
+        final by = sa * radius * pair.frac;
+        for (final sign in const [-1.0, 1.0]) {
+          final saAngle = a + sign * math.pi / 3.0;
+          canvas.drawLine(
+            Offset(bx, by),
+            Offset(bx + math.cos(saAngle) * pair.len, by + math.sin(saAngle) * pair.len),
+            paint,
+          );
+        }
+      }
+
+      // Tip crystal diamond on alternate variants
+      if (variant == 1 || variant == 4) {
+        final tipX = ca * radius * 0.92;
+        final tipY = sa * radius * 0.92;
+        paint
+          ..style = PaintingStyle.fill
+          ..color = color.withValues(alpha: alpha * 0.92);
+        canvas.drawCircle(Offset(tipX, tipY), mainStroke * 0.9, paint);
+        paint.style = PaintingStyle.stroke;
+      }
+    }
+
+    // Crisp hexagonal ice plate core
+    final coreR = radius * (variant == 2 ? 0.26 : 0.20);
+    final hex = Path();
+    for (int i = 0; i < 6; i++) {
+      final a = i * math.pi / 3.0 + math.pi / 6.0;
+      final p = Offset(math.cos(a) * coreR, math.sin(a) * coreR);
+      if (i == 0) {
+        hex.moveTo(p.dx, p.dy);
+      } else {
+        hex.lineTo(p.dx, p.dy);
+      }
+    }
+    hex.close();
+    paint
+      ..style = PaintingStyle.fill
+      ..color = color.withValues(alpha: alpha * 0.72);
+    canvas.drawPath(hex, paint);
+    paint
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = math.max(0.8, mainStroke * 0.7)
+      ..color = color.withValues(alpha: alpha);
+    canvas.drawPath(hex, paint);
+  }
+}
+
+class FrostBranchSegment {
+  final Offset start;
+  final Offset end;
+  final double width;
+  final double order;
+  final double density;
+  final double facet;
+
+  const FrostBranchSegment({
+    required this.start,
+    required this.end,
+    required this.width,
+    required this.order,
+    required this.density,
+    required this.facet,
+  });
+}

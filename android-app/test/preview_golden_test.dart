@@ -7,6 +7,8 @@ import 'package:hailan_connect/pages/home_shell.dart';
 import 'package:hailan_connect/services/bridge_controller.dart';
 import 'package:hailan_connect/services/token_storage.dart';
 import 'package:hailan_connect/theme/flclash_theme.dart';
+import 'package:hailan_connect/widgets/festive/festive_textures.dart';
+import 'package:hailan_connect/widgets/festive_overlay.dart';
 import 'package:hailan_connect/widgets/fl_toast.dart';
 import 'package:hailan_connect/widgets/liquid_glass.dart';
 
@@ -133,6 +135,12 @@ Widget _buildPreviewFrame({
         key: ValueKey<String>('preview_${brightness.name}_$tab'),
         controller: controller,
         initialTab: tab,
+        festiveRenderOptions: const FestiveRenderOptions(
+          seed: 20261219,
+          animate: false,
+          enableShader: true,
+          fixedElapsed: Duration(seconds: 85),
+        ),
       ),
     ),
   );
@@ -145,6 +153,7 @@ void main() {
     TestWidgetsFlutterBinding.ensureInitialized();
     await _loadRealFonts();
     await LiquidGlassPane.preloadShader();
+    await FestiveWinterAssets.ensureLoaded(enableShader: true);
   });
 
   testWidgets(

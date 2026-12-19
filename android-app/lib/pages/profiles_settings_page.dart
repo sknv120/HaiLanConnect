@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/server_profile.dart';
 import '../services/api_client.dart';
 import '../services/bridge_controller.dart';
+import '../services/festive_service.dart';
 import '../services/tls_http_client.dart';
 import '../theme/flclash_theme.dart';
 import '../widgets/elastic_motion.dart';
@@ -408,8 +409,15 @@ class _SheetFieldRow extends StatelessWidget {
 
 class ProfilesSettingsPage extends StatelessWidget {
   final BridgeController controller;
+  final VoidCallback? onFestiveCelebrate;
+  final VoidCallback? onFestiveClearSnow;
 
-  const ProfilesSettingsPage({super.key, required this.controller});
+  const ProfilesSettingsPage({
+    super.key,
+    required this.controller,
+    this.onFestiveCelebrate,
+    this.onFestiveClearSnow,
+  });
 
   Future<void> _testProfile(BuildContext context, ServerProfile profile) async {
     final sw = Stopwatch()..start();
@@ -709,14 +717,16 @@ class ProfilesSettingsPage extends StatelessWidget {
               icon: controller.activeHoliday?.icon ?? Icons.celebration_outlined,
               title: '节日氛围彩蛋',
               subtitle: controller.activeHoliday != null
-                  ? '当前节日：${controller.activeHoliday!.name}（点击顶栏节日徽章或长按卡片触发互动）'
+                  ? (controller.activeHoliday!.kind == FestiveKind.winterSnow
+                      ? '当前节日：${controller.activeHoliday!.name} · 积雪会随飘雪渐厚，划过边角可融霜，拂过底栏可扫雪'
+                      : '当前节日：${controller.activeHoliday!.name} · 长按主页卡片可触发节日特效')
                   : '在冬雪、新年、春节、端午、中秋、国庆等节日期间自动呈现',
               value: controller.festiveEffectsEnabled,
               onChanged: controller.setFestiveEffectsEnabled,
             ),
 
-            // Optional holiday accent color override (only shown during active holiday dates)
-            if (controller.festiveEffectsEnabled && controller.activeHoliday != null)
+            // Active holiday controls live cleanly inside Settings (no extra top-bar button)
+            if (controller.festiveEffectsEnabled && controller.activeHoliday != null) ...[
               _SettingsSwitchRow(
                 icon: Icons.palette_outlined,
                 title: '节日限定配色（${controller.activeHoliday!.name}）',
@@ -724,6 +734,113 @@ class ProfilesSettingsPage extends StatelessWidget {
                 value: controller.festiveAccentEnabled,
                 onChanged: controller.setFestiveAccentEnabled,
               ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '节日氛围浓度',
+                            style: FlText.subheadline(context, emphasized: true),
+                          ),
+                        ),
+                        Text(
+                          controller.festiveIntensity.description,
+                          style: FlText.caption(context),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    FlSegmentedControl<FestiveIntensity>(
+                      items: const [
+                        (FestiveIntensity.subtle, '轻盈'),
+                        (FestiveIntensity.balanced, '标准'),
+                        (FestiveIntensity.vivid, '浓郁'),
+                      ],
+                      selected: controller.festiveIntensity,
+                      onChanged: controller.setFestiveIntensity,
+                    ),
+                    if (onFestiveCelebrate != null ||
+                        (onFestiveClearSnow != null &&
+                            controller.activeHoliday!.kind == FestiveKind.winterSnow)) ...[
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          if (onFestiveCelebrate != null)
+                            ElasticPress(
+                              onTap: onFestiveCelebrate,
+                              child: Container(
+                                height: 34,
+                                padding: const EdgeInsets.symmetric(horizontal: 12),
+                                decoration: ShapeDecoration(
+                                  color: scheme.primaryContainer.withValues(alpha: 0.72),
+                                  shape: FlShape.full,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      controller.activeHoliday!.icon,
+                                      size: 15,
+                                      color: scheme.onPrimaryContainer,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      '触发节日特效',
+                                      style: FlText.caption(
+                                        context,
+                                        emphasized: true,
+                                        color: scheme.onPrimaryContainer,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          if (onFestiveClearSnow != null &&
+                              controller.activeHoliday!.kind == FestiveKind.winterSnow)
+                            ElasticPress(
+                              onTap: onFestiveClearSnow,
+                              child: Container(
+                                height: 34,
+                                padding: const EdgeInsets.symmetric(horizontal: 12),
+                                decoration: ShapeDecoration(
+                                  color: FlSurfaceLevel.block.colorOf(scheme),
+                                  shape: FlShape.full,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.cleaning_services_outlined,
+                                      size: 15,
+                                      color: scheme.onSurfaceVariant,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      '拂去当前积雪与冰霜',
+                                      style: FlText.caption(
+                                        context,
+                                        emphasized: true,
+                                        color: scheme.onSurface,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
 
             // Dynamic Material You color toggle
             _SettingsSwitchRow(

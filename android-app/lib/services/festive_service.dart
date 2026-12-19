@@ -1,5 +1,61 @@
 import 'package:flutter/material.dart';
 
+/// User-selectable visual density for seasonal holiday effects (configured in Settings).
+enum FestiveIntensity {
+  subtle('轻盈', '柔和点缀，极简留白'),
+  balanced('标准', '层次均衡，推荐体验'),
+  vivid('浓郁', '冰霜更浓，积雪更厚');
+
+  final String label;
+  final String description;
+  const FestiveIntensity(this.label, this.description);
+
+  static FestiveIntensity fromIndex(int index) =>
+      values[index.clamp(0, values.length - 1)];
+
+  double get frostOpacityScale => switch (this) {
+        FestiveIntensity.subtle => 0.72,
+        FestiveIntensity.balanced => 1.0,
+        FestiveIntensity.vivid => 1.24,
+      };
+
+  double get frostSizeScale => switch (this) {
+        FestiveIntensity.subtle => 0.84,
+        FestiveIntensity.balanced => 1.0,
+        FestiveIntensity.vivid => 1.18,
+      };
+
+  double get snowMaxHeight => switch (this) {
+        FestiveIntensity.subtle => 10.0,
+        FestiveIntensity.balanced => 15.0,
+        FestiveIntensity.vivid => 20.0,
+      };
+
+  double get snowDepositScale => switch (this) {
+        FestiveIntensity.subtle => 0.75,
+        FestiveIntensity.balanced => 1.0,
+        FestiveIntensity.vivid => 1.38,
+      };
+
+  int get farSnowCount => switch (this) {
+        FestiveIntensity.subtle => 22,
+        FestiveIntensity.balanced => 36,
+        FestiveIntensity.vivid => 48,
+      };
+
+  int get midSnowCount => switch (this) {
+        FestiveIntensity.subtle => 14,
+        FestiveIntensity.balanced => 24,
+        FestiveIntensity.vivid => 34,
+      };
+
+  int get nearSnowCount => switch (this) {
+        FestiveIntensity.subtle => 4,
+        FestiveIntensity.balanced => 7,
+        FestiveIntensity.vivid => 10,
+      };
+}
+
 enum FestiveKind {
   winterSnow,
   newYear,
@@ -149,7 +205,7 @@ abstract final class FestiveCalendar {
         greetings: [
           '新年快乐，愿新的一年 TPS 稳稳 20.0 🎆',
           '星河辞岁，服务器与运维一切顺遂 ✨',
-          '跨年狂欢，点击徽章再放一场烟花 🎇',
+          '跨年狂欢，长按主页卡片再放一场烟花 🎇',
         ],
       );
     }
@@ -178,7 +234,7 @@ abstract final class FestiveCalendar {
             ? const [
                 '圣诞快乐，愿漫天飞雪带来好运与满载 ❄️',
                 '冬夜星光，愿服务器整晚丝滑在线 🎄',
-                '平安喜乐，轻点雪花再降一阵瑞雪 ☃️',
+                '平安喜乐，划过屏幕边角可融化冰霜 ☃️',
               ]
             : isSolstice
                 ? const [
@@ -189,7 +245,7 @@ abstract final class FestiveCalendar {
                 : const [
                     '冬日飘雪，愿服务器始终稳如 20.0 TPS ❄️',
                     '岁末微雪，低延迟满帧陪伴每一刻 ✨',
-                    '轻点雪花徽章可唤起一阵冬日雪舞 ☃️',
+                    '划过边角可融霜，拂过底栏可扫雪 ☃️',
                   ],
       );
     }
@@ -287,7 +343,7 @@ abstract final class FestiveCalendar {
         greetings: [
           '万圣夜奇遇开启，小心苦力怕敲门 🎃',
           '星夜微光，今晚也要守护好主城 ✨',
-          '不给糖就发粒子，点徽章再撒一把星尘 🪄',
+          '不给糖就发粒子，长按主页卡片再撒一把星尘 🪄',
         ],
       );
     }

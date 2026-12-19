@@ -57,10 +57,21 @@ class FlNavigationDock extends StatefulWidget {
 
   static const double barHeight = 62.0;
   static const double edgeMargin = 20.0;
+  static const double maxBarWidth = 400.0;
 
   static double bottomClearance(BuildContext context) {
     final safeBottom = MediaQuery.paddingOf(context).bottom;
     return barHeight + math.max(16.0, safeBottom) + 18.0;
+  }
+
+  /// Exact capsule bounding rect in viewport coordinates matching [FlNavigationDock.build].
+  static Rect pillRectInViewport(Size viewport, EdgeInsets mediaPadding) {
+    final bottomMargin = math.max(16.0, mediaPadding.bottom);
+    final availableW = math.max(0.0, viewport.width - edgeMargin * 2);
+    final width = math.min(maxBarWidth, availableW);
+    final left = (viewport.width - width) * 0.5;
+    final top = viewport.height - bottomMargin - barHeight;
+    return Rect.fromLTWH(left, top, width, barHeight);
   }
 
   @override

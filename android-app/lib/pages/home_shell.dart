@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../services/bridge_controller.dart';
-import '../services/festive_service.dart';
 import '../theme/flclash_theme.dart';
 import '../widgets/elastic_motion.dart';
 import '../widgets/festive_overlay.dart';
@@ -20,11 +19,13 @@ import 'profiles_settings_page.dart';
 class HomeShell extends StatefulWidget {
   final BridgeController controller;
   final int initialTab;
+  final FestiveRenderOptions festiveRenderOptions;
 
   const HomeShell({
     super.key,
     required this.controller,
     this.initialTab = 0,
+    this.festiveRenderOptions = FestiveRenderOptions.standard,
   });
 
   @override
@@ -98,7 +99,7 @@ class _HomeShellState extends State<HomeShell>
     super.dispose();
   }
 
-  void _triggerFestiveCelebrate({Offset origin = const Offset(0.80, 0.10)}) {
+  void _triggerFestiveCelebrate({Offset origin = const Offset(0.50, 0.28)}) {
     final holiday = widget.controller.activeHoliday;
     if (!widget.controller.festiveEffectsEnabled || holiday == null) return;
     HapticFeedback.lightImpact();
@@ -107,23 +108,10 @@ class _HomeShellState extends State<HomeShell>
     FlToast.info(context, greeting);
   }
 
-  void _openFestiveSheet(FestiveThemeInfo holiday) {
-    HapticFeedback.mediumImpact();
-    showFestiveAccentSheet(
-      context,
-      holiday: holiday,
-      accentEnabled: widget.controller.festiveAccentEnabled,
-      onAccentChanged: (enabled) async {
-        await widget.controller.setFestiveAccentEnabled(enabled);
-        if (mounted) {
-          FlToast.success(
-            context,
-            enabled ? '已启用「${holiday.name}」限定配色' : '已恢复你的自定义主题配色',
-          );
-        }
-      },
-      onCelebrate: () => _triggerFestiveCelebrate(origin: const Offset(0.5, 0.35)),
-    );
+  void _clearFestiveSnow() {
+    HapticFeedback.lightImpact();
+    _festiveEffectCtrl.clearAccumulatedSnow();
+    FlToast.info(context, '已拂去当前积雪与冰霜，雪花会继续缓缓飘落');
   }
 
   void _onControllerChanged() {
@@ -160,6 +148,10 @@ class _HomeShellState extends State<HomeShell>
       _mountedTabs[index] = true;
     });
     _switchAnim.forward(from: 0.0);
+    _festiveEffectCtrl.shakeDockSnow(
+      normalizedX: (index + 0.5) / _destinations.length,
+      strength: 0.72,
+    );
     if (index == 1) {
       widget.controller.refreshPlayers(silent: true);
     }
@@ -169,11 +161,16 @@ class _HomeShellState extends State<HomeShell>
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final ctrl = widget.controller;
-    final isWide = MediaQuery.sizeOf(context).width >= 720;
+    final mediaSize = MediaQuery.sizeOf(context);
+    final mediaPadding = MediaQuery.paddingOf(context);
+    final isWide = mediaSize.width >= 720;
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     final glassOn = LiquidGlassScope.of(context);
     final highQuality = LiquidGlassScope.highQualityOf(context);
     final pageBg = FlSurfaceLevel.page.colorOf(scheme);
+    final Rect? dockRect = (!isWide && !keyboardOpen)
+        ? FlNavigationDock.pillRectInViewport(mediaSize, mediaPadding)
+        : null;
 
     final refreshButton = FlGlassBarButton(
       icon: Icons.refresh_rounded,
@@ -214,10 +211,16 @@ class _HomeShellState extends State<HomeShell>
                       onSwitchTab: _switchTab,
                       onFestiveCelebrate: () =>
                           _triggerFestiveCelebrate(origin: const Offset(0.50, 0.24)),
+                      cardSnowProgress: _festiveEffectCtrl.cardSnowProgress,
                     ),
                 1 => PlayersPage(controller: ctrl),
                 2 => ConsolePage(controller: ctrl),
-                _ => ProfilesSettingsPage(controller: ctrl),
+                _ => ProfilesSettingsPage(
+                      controller: ctrl,
+                      onFestiveCelebrate: () =>
+                          _triggerFestiveCelebrate(origin: const Offset(0.50, 0.28)),
+                      onFestiveClearSnow: _clearFestiveSnow,
+                    ),
               };
             },
           ),
@@ -291,14 +294,10 @@ class _HomeShellState extends State<HomeShell>
       listenable: ctrl,
       builder: (context, _) {
         final statusButton = _buildLiveStatusButton(context, ctrl);
-        final festiveButton = _buildFestiveBadgeButton(context, ctrl);
         final showRefresh = isWide || _tabIndex != 3;
         return Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (festiveButton != null) festiveButton,
-            if (festiveButton != null && (statusButton != null || showRefresh))
-              const SizedBox(width: 8),
             if (statusButton != null) statusButton,
             if (statusButton != null && showRefresh) const SizedBox(width: 8),
             if (showRefresh) refreshButton,
@@ -313,7 +312,12 @@ class _HomeShellState extends State<HomeShell>
         holiday: ctrl.activeHoliday,
         enabled: ctrl.festiveEffectsEnabled,
         accentGlowActive: ctrl.isFestiveAccentApplied,
+        pureBlack: ctrl.pureBlack,
+        intensity: ctrl.festiveIntensity,
+        dockRect: dockRect,
+        activeTabIndex: _tabIndex,
         controller: _festiveEffectCtrl,
+        renderOptions: widget.festiveRenderOptions,
       ),
     );
 
@@ -425,67 +429,78 @@ class _HomeShellState extends State<HomeShell>
           : scheme.surfaceContainerHighest;
 
       return Scaffold(
-        body: HaiLanGlassHost(
-          enabled: glassOn,
-          highQuality: highQuality,
-          fallbackBackground: pageBg,
-          child: FlSurfaceScope(
-            level: FlSurfaceLevel.page,
-            child: Row(
-              children: [
-                Container(
-                  width: 84,
-                  color: chromeBg,
-                  child: SafeArea(
-                    child: Column(
-                      children: [
-                        const SizedBox(height: 16),
-                        ListenableBuilder(
-                          listenable: ctrl,
-                          builder: (_, __) => CookieBadge(
-                            active: ctrl.isConnected,
-                            icon: Icons.view_in_ar_rounded,
-                            size: 44,
+        body: Listener(
+          behavior: HitTestBehavior.translucent,
+          onPointerDown: _festiveEffectCtrl.onPointerDown,
+          onPointerMove: _festiveEffectCtrl.onPointerMove,
+          onPointerUp: _festiveEffectCtrl.onPointerUp,
+          onPointerCancel: _festiveEffectCtrl.onPointerCancel,
+          child: Stack(
+            children: [
+              HaiLanGlassHost(
+                enabled: glassOn,
+                highQuality: highQuality,
+                fallbackBackground: pageBg,
+                child: FlSurfaceScope(
+                  level: FlSurfaceLevel.page,
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 84,
+                        color: chromeBg,
+                        child: SafeArea(
+                          child: Column(
+                            children: [
+                              const SizedBox(height: 16),
+                              ListenableBuilder(
+                                listenable: ctrl,
+                                builder: (_, __) => CookieBadge(
+                                  active: ctrl.isConnected,
+                                  icon: Icons.view_in_ar_rounded,
+                                  size: 44,
+                                ),
+                              ),
+                              const SizedBox(height: 20),
+                              for (int i = 0; i < _destinations.length; i++)
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 10),
+                                  child: _SidebarNavItem(
+                                    dest: _destinations[i],
+                                    selected: _tabIndex == i,
+                                    onTap: () => _switchTab(i),
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
-                        const SizedBox(height: 20),
-                        for (int i = 0; i < _destinations.length; i++)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 10),
-                            child: _SidebarNavItem(
-                              dest: _destinations[i],
-                              selected: _tabIndex == i,
-                              onTap: () => _switchTab(i),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-                Container(width: 0.6, color: scheme.onSurface.withValues(alpha: 0.12)),
-                Expanded(
-                  child: FlDockInsetScope(
-                    bottomInset: 24.0,
-                    child: Stack(
-                      children: [
-                        Positioned.fill(child: crossFadeBody),
-                        Positioned.fill(child: festiveOverlayLayer),
-                        Positioned(
-                          top: 0,
-                          left: 0,
-                          right: 0,
-                          child: FlFloatingHeader(
-                            title: _titles[_tabIndex],
-                            actions: [liveHeaderActions],
+                      ),
+                      Container(width: 0.6, color: scheme.onSurface.withValues(alpha: 0.12)),
+                      Expanded(
+                        child: FlDockInsetScope(
+                          bottomInset: 24.0,
+                          child: Stack(
+                            children: [
+                              Positioned.fill(child: crossFadeBody),
+                              Positioned(
+                                top: 0,
+                                left: 0,
+                                right: 0,
+                                child: FlFloatingHeader(
+                                  title: _titles[_tabIndex],
+                                  actions: [liveHeaderActions],
+                                ),
+                              ),
+                              topUpdateCapsule,
+                            ],
                           ),
                         ),
-                        topUpdateCapsule,
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
-              ],
-            ),
+              ),
+              Positioned.fill(child: festiveOverlayLayer),
+            ],
           ),
         ),
       );
@@ -494,88 +509,101 @@ class _HomeShellState extends State<HomeShell>
     // Mobile: True scroll-under-glass layout backed by single-pass HaiLanGlassHost (zero BackdropFilter).
     return Scaffold(
       resizeToAvoidBottomInset: false,
-      body: HaiLanGlassHost(
-        enabled: glassOn,
-        highQuality: highQuality,
-        fallbackBackground: pageBg,
-        child: FlSurfaceScope(
-          level: FlSurfaceLevel.page,
-          child: FlDockInsetScope(
-            bottomInset: FlNavigationDock.bottomClearance(context),
-            child: Stack(
-              children: [
-                // 1. Full-bleed scrolling pages running under BOTH floating top bar & bottom glass dock
-                Positioned.fill(child: crossFadeBody),
+      body: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: _festiveEffectCtrl.onPointerDown,
+        onPointerMove: _festiveEffectCtrl.onPointerMove,
+        onPointerUp: _festiveEffectCtrl.onPointerUp,
+        onPointerCancel: _festiveEffectCtrl.onPointerCancel,
+        child: Stack(
+          children: [
+            HaiLanGlassHost(
+              enabled: glassOn,
+              highQuality: highQuality,
+              fallbackBackground: pageBg,
+              child: FlSurfaceScope(
+                level: FlSurfaceLevel.page,
+                child: FlDockInsetScope(
+                  bottomInset: FlNavigationDock.bottomClearance(context),
+                  child: Stack(
+                    children: [
+                      // 1. Full-bleed scrolling pages running under BOTH floating top bar & bottom glass dock
+                      Positioned.fill(child: crossFadeBody),
 
-                // 1b. Non-interactive seasonal ambient particle & burst overlay
-                Positioned.fill(child: festiveOverlayLayer),
+                      // 2. Floating transparent top header with 8-step vertical mist scrim + glass buttons
+                      Positioned(
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        child: FlFloatingHeader(
+                          title: _titles[_tabIndex],
+                          actions: [liveHeaderActions],
+                        ),
+                      ),
 
-                // 2. Floating transparent top header with 8-step vertical mist scrim + glass buttons
-                Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  child: FlFloatingHeader(
-                    title: _titles[_tabIndex],
-                    actions: [liveHeaderActions],
-                  ),
-                ),
+                      // 2b. Non-blocking top update capsule (never obscures bottom dock)
+                      topUpdateCapsule,
 
-                // 2b. Non-blocking top update capsule (never obscures bottom dock)
-                topUpdateCapsule,
+                      // 3. Soft bottom edge mist scrim behind the floating dock's safe-area gap
+                      if (!keyboardOpen)
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          height: mediaPadding.bottom + 54,
+                          child: IgnorePointer(
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    pageBg.withValues(alpha: 0.0),
+                                    pageBg.withValues(alpha: 0.45),
+                                    pageBg.withValues(alpha: 0.86),
+                                  ],
+                                  stops: const [0.0, 0.55, 1.0],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
 
-                // 3. Soft bottom edge mist scrim behind the floating dock's safe-area gap
-                if (!keyboardOpen)
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    height: MediaQuery.paddingOf(context).bottom + 54,
-                    child: IgnorePointer(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [
-                              pageBg.withValues(alpha: 0.0),
-                              pageBg.withValues(alpha: 0.45),
-                              pageBg.withValues(alpha: 0.86),
-                            ],
-                            stops: const [0.0, 0.55, 1.0],
+                      // 4. Floating Liquid Glass Pill Dock (glides away cleanly while keyboard is visible)
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        child: IgnorePointer(
+                          ignoring: keyboardOpen,
+                          child: AnimatedSlide(
+                            offset: keyboardOpen ? const Offset(0, 1.4) : Offset.zero,
+                            duration: const Duration(milliseconds: 220),
+                            curve: Curves.easeOutCubic,
+                            child: AnimatedOpacity(
+                              opacity: keyboardOpen ? 0.0 : 1.0,
+                              duration: const Duration(milliseconds: 180),
+                              curve: Curves.easeOut,
+                              child: FlNavigationDock(
+                                destinations: _destinations,
+                                selectedIndex: _tabIndex,
+                                onSelected: _switchTab,
+                              ),
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                  ),
-
-                // 4. Floating Liquid Glass Pill Dock (glides away cleanly while keyboard is visible)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: IgnorePointer(
-                    ignoring: keyboardOpen,
-                    child: AnimatedSlide(
-                      offset: keyboardOpen ? const Offset(0, 1.4) : Offset.zero,
-                      duration: const Duration(milliseconds: 220),
-                      curve: Curves.easeOutCubic,
-                      child: AnimatedOpacity(
-                        opacity: keyboardOpen ? 0.0 : 1.0,
-                        duration: const Duration(milliseconds: 180),
-                        curve: Curves.easeOut,
-                        child: FlNavigationDock(
-                          destinations: _destinations,
-                          selectedIndex: _tabIndex,
-                          onSelected: _switchTab,
-                        ),
-                      ),
-                    ),
+                    ],
                   ),
                 ),
-              ],
+              ),
             ),
-          ),
+
+            // 5. Non-interactive seasonal frost, dock snow accumulation & depth particle overlay
+            //    Mounted ABOVE HaiLanGlassHost so snow rests cleanly over glass lips without triggering
+            //    backdrop recaptures on every snow frame.
+            Positioned.fill(child: festiveOverlayLayer),
+          ],
         ),
       ),
     );
@@ -638,22 +666,6 @@ class _HomeShellState extends State<HomeShell>
       tintColor: tint,
       foregroundColor: fg,
       onTap: () => ctrl.toggleConnection(),
-    );
-  }
-
-  Widget? _buildFestiveBadgeButton(BuildContext context, BridgeController ctrl) {
-    final holiday = ctrl.activeHoliday;
-    if (!ctrl.festiveEffectsEnabled || holiday == null) return null;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final tint = holiday.accentColor.withValues(alpha: isDark ? 0.34 : 0.16);
-    final fg = isDark ? holiday.secondaryGlowColor : holiday.accentColor;
-    return FlGlassBarButton(
-      icon: holiday.icon,
-      tooltip: '${holiday.name}（轻点触发彩蛋，长按切换节日配色）',
-      tintColor: tint,
-      foregroundColor: fg,
-      onTap: () => _triggerFestiveCelebrate(origin: const Offset(0.76, 0.10)),
-      onLongPress: () => _openFestiveSheet(holiday),
     );
   }
 }
