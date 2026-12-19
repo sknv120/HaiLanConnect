@@ -12,6 +12,7 @@ import 'festive/winter_scene.dart';
 
 export 'festive/festive_quality.dart';
 export 'festive/snow_height_field.dart';
+export 'festive/ui_frost_decoration.dart';
 
 class FestiveBurstRequest {
   final Offset? normalizedOrigin;
@@ -204,7 +205,16 @@ class _FestiveOverlayState extends State<FestiveOverlay>
     super.initState();
     widget.controller.addListener(_onControllerEvent);
     _initScene();
+    _syncDeterministicProgress();
     _kickoffWinterAssets();
+  }
+
+  void _syncDeterministicProgress() {
+    final fixed = widget.renderOptions.fixedElapsed;
+    if (fixed != null && _isActive && _isWinter) {
+      widget.controller.cardSnowProgress.value =
+          (fixed.inSeconds / 90.0).clamp(0.30, 0.88);
+    }
   }
 
   void _initScene() {

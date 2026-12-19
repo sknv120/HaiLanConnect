@@ -282,7 +282,8 @@ void main() {
         findsNothing,
       );
       expect(find.byType(FestiveOverlay), findsOneWidget);
-      expect(find.byType(FestiveCardSnowCap), findsOneWidget);
+      expect(find.byType(FestiveUiFrostScope), findsOneWidget);
+      expect(find.byType(FestiveUiFrostWrapper), findsWidgets);
 
       // Passive Listener must NOT interfere with switching to Settings tab
       await tester.tap(find.text('配置').first);

@@ -5,6 +5,7 @@ import 'package:flutter/physics.dart';
 
 import '../theme/flclash_theme.dart';
 import 'elastic_motion.dart';
+import 'festive/ui_frost_decoration.dart';
 
 /// FlClash v0.9.5 borderless 34dp superellipse Dashboard Card with
 /// CSS-blur-compensated outer-clipped soft shadow and automatic SurfaceScope.
@@ -110,7 +111,14 @@ class FlDashboardCard extends StatelessWidget {
       );
     }
 
-    return body;
+    return FestiveUiFrostWrapper(
+      kind: UiFrostKind.dashboardCard,
+      cornerRadius: effectiveRadius,
+      seed: ((title?.hashCode ?? 202612) ^ (elevatedShadow ? 37 : 91)).abs(),
+      allowIcicles: elevatedShadow && title == null,
+      snowScale: title == null ? 1.0 : 0.78,
+      child: body,
+    );
   }
 }
 
@@ -239,7 +247,14 @@ class FlGroupedCard extends StatelessWidget {
         child: container,
       );
     }
-    return container;
+    return FestiveUiFrostWrapper(
+      kind: UiFrostKind.groupedCard,
+      cornerRadius: FlCorner.listGroup,
+      seed: (children.length * 9973 + dividerIndent.round() * 31).abs(),
+      allowIcicles: false,
+      snowScale: 0.85,
+      child: container,
+    );
   }
 }
 

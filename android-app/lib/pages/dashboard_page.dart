@@ -1,13 +1,10 @@
 import 'dart:math' as math;
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../models/system_metrics.dart';
 import '../services/bridge_controller.dart';
-import '../services/festive_service.dart';
 import '../theme/flclash_theme.dart';
 import '../widgets/elastic_motion.dart';
-import '../widgets/festive_overlay.dart';
 import '../widgets/fl_card.dart';
 import '../widgets/fl_controls.dart';
 import '../widgets/fl_navigation_dock.dart';
@@ -20,14 +17,12 @@ class DashboardPage extends StatelessWidget {
   final BridgeController controller;
   final ValueChanged<int> onSwitchTab;
   final VoidCallback? onFestiveCelebrate;
-  final ValueListenable<double>? cardSnowProgress;
 
   const DashboardPage({
     super.key,
     required this.controller,
     required this.onSwitchTab,
     this.onFestiveCelebrate,
-    this.cardSnowProgress,
   });
 
   @override
@@ -39,9 +34,6 @@ class DashboardPage extends StatelessWidget {
 
     final topPad = FlFloatingHeader.topClearance(context);
     final bottomPad = FlDockInsetScope.of(context);
-    final isDesktop = MediaQuery.sizeOf(context).width >= 720;
-    final showWinterCardSnow = controller.festiveEffectsEnabled &&
-        controller.activeHoliday?.kind == FestiveKind.winterSnow;
 
     return RefreshIndicator(
       edgeOffset: topPad,
@@ -53,7 +45,7 @@ class DashboardPage extends StatelessWidget {
         physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
         padding: EdgeInsets.fromLTRB(16, topPad + 4, 16, bottomPad + 16),
         children: [
-          // 1. Hero Server Connection Card (long-press triggers holiday burst; snow cap hugs top arc in winter)
+          // 1. Hero Server Connection Card (long-press triggers holiday burst; UI frost & snow attach natively)
           AtomicReveal(
             index: 0,
             child: GestureDetector(
@@ -61,24 +53,7 @@ class DashboardPage extends StatelessWidget {
                       controller.activeHoliday != null)
                   ? onFestiveCelebrate
                   : null,
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  _buildHeroCard(context),
-                  if (showWinterCardSnow)
-                    Positioned.fill(
-                      child: FestiveCardSnowCap(
-                        active: true,
-                        pureBlack: controller.pureBlack,
-                        intensity: controller.festiveIntensity,
-                        cornerRadius: isDesktop
-                            ? FlCorner.dashboardCardDesktop
-                            : FlCorner.dashboardCard,
-                        progressListenable: cardSnowProgress,
-                      ),
-                    ),
-                ],
-              ),
+              child: _buildHeroCard(context),
             ),
           ),
 

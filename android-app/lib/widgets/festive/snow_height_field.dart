@@ -235,14 +235,19 @@ abstract final class SnowCapRenderer {
     if (field.averageDepth <= 0.15) return;
 
     final n = field.sampleCount;
-    final edgeStart = kind == SnowContourKind.pill ? 0.035 : 0.025;
+    final bool isCompactCircle = kind == SnowContourKind.pill && rect.width <= 64.0;
+    final edgeStart = isCompactCircle
+        ? 0.14
+        : (kind == SnowContourKind.pill ? 0.035 : 0.025);
     final edgeEnd = 1.0 - edgeStart;
 
     final topPts = List<Offset>.filled(n, Offset.zero);
     final botPts = List<Offset>.filled(n, Offset.zero);
-    final overhangs = kind == SnowContourKind.pill
-        ? _dockOverhangAnchors
-        : _cardOverhangAnchors;
+    final overhangs = isCompactCircle
+        ? const <double>[0.50]
+        : (kind == SnowContourKind.pill
+            ? _dockOverhangAnchors
+            : _cardOverhangAnchors);
 
     double minTopY = rect.top;
     double maxBotY = rect.top + 4.0;

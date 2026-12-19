@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../services/bridge_controller.dart';
+import '../services/festive_service.dart';
 import '../theme/flclash_theme.dart';
 import '../widgets/elastic_motion.dart';
 import '../widgets/festive_overlay.dart';
@@ -211,7 +212,6 @@ class _HomeShellState extends State<HomeShell>
                       onSwitchTab: _switchTab,
                       onFestiveCelebrate: () =>
                           _triggerFestiveCelebrate(origin: const Offset(0.50, 0.24)),
-                      cardSnowProgress: _festiveEffectCtrl.cardSnowProgress,
                     ),
                 1 => PlayersPage(controller: ctrl),
                 2 => ConsolePage(controller: ctrl),
@@ -423,101 +423,82 @@ class _HomeShellState extends State<HomeShell>
       ),
     );
 
-    if (isWide) {
-      final chromeBg = scheme.brightness == Brightness.dark
-          ? scheme.surfaceContainerLow
-          : scheme.surfaceContainerHighest;
-
-      return Scaffold(
-        body: Listener(
-          behavior: HitTestBehavior.translucent,
-          onPointerDown: _festiveEffectCtrl.onPointerDown,
-          onPointerMove: _festiveEffectCtrl.onPointerMove,
-          onPointerUp: _festiveEffectCtrl.onPointerUp,
-          onPointerCancel: _festiveEffectCtrl.onPointerCancel,
-          child: Stack(
-            children: [
-              HaiLanGlassHost(
-                enabled: glassOn,
-                highQuality: highQuality,
-                fallbackBackground: pageBg,
-                child: FlSurfaceScope(
-                  level: FlSurfaceLevel.page,
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 84,
-                        color: chromeBg,
-                        child: SafeArea(
-                          child: Column(
-                            children: [
-                              const SizedBox(height: 16),
-                              ListenableBuilder(
-                                listenable: ctrl,
-                                builder: (_, __) => CookieBadge(
-                                  active: ctrl.isConnected,
-                                  icon: Icons.view_in_ar_rounded,
-                                  size: 44,
+    final Widget uiFrostWrappedBody = ListenableBuilder(
+      listenable: ctrl.appearanceRevision,
+      builder: (context, child) => FestiveUiFrostScope(
+        active: ctrl.festiveEffectsEnabled &&
+            ctrl.activeHoliday?.kind == FestiveKind.winterSnow,
+        intensity: ctrl.festiveIntensity,
+        pureBlack: ctrl.pureBlack,
+        frostProgress: _festiveEffectCtrl.cardSnowProgress,
+        child: child!,
+      ),
+      child: isWide
+          ? HaiLanGlassHost(
+              enabled: glassOn,
+              highQuality: highQuality,
+              fallbackBackground: pageBg,
+              child: FlSurfaceScope(
+                level: FlSurfaceLevel.page,
+                child: Row(
+                  children: [
+                    Container(
+                      width: 84,
+                      color: scheme.brightness == Brightness.dark
+                          ? scheme.surfaceContainerLow
+                          : scheme.surfaceContainerHighest,
+                      child: SafeArea(
+                        child: Column(
+                          children: [
+                            const SizedBox(height: 16),
+                            ListenableBuilder(
+                              listenable: ctrl,
+                              builder: (_, __) => CookieBadge(
+                                active: ctrl.isConnected,
+                                icon: Icons.view_in_ar_rounded,
+                                size: 44,
+                              ),
+                            ),
+                            const SizedBox(height: 20),
+                            for (int i = 0; i < _destinations.length; i++)
+                              Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 10),
+                                child: _SidebarNavItem(
+                                  dest: _destinations[i],
+                                  selected: _tabIndex == i,
+                                  onTap: () => _switchTab(i),
                                 ),
                               ),
-                              const SizedBox(height: 20),
-                              for (int i = 0; i < _destinations.length; i++)
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 10),
-                                  child: _SidebarNavItem(
-                                    dest: _destinations[i],
-                                    selected: _tabIndex == i,
-                                    onTap: () => _switchTab(i),
-                                  ),
-                                ),
-                            ],
-                          ),
+                          ],
                         ),
                       ),
-                      Container(width: 0.6, color: scheme.onSurface.withValues(alpha: 0.12)),
-                      Expanded(
-                        child: FlDockInsetScope(
-                          bottomInset: 24.0,
-                          child: Stack(
-                            children: [
-                              Positioned.fill(child: crossFadeBody),
-                              Positioned(
-                                top: 0,
-                                left: 0,
-                                right: 0,
-                                child: FlFloatingHeader(
-                                  title: _titles[_tabIndex],
-                                  actions: [liveHeaderActions],
-                                ),
+                    ),
+                    Container(width: 0.6, color: scheme.onSurface.withValues(alpha: 0.12)),
+                    Expanded(
+                      child: FlDockInsetScope(
+                        bottomInset: 24.0,
+                        child: Stack(
+                          children: [
+                            Positioned.fill(child: crossFadeBody),
+                            Positioned(
+                              top: 0,
+                              left: 0,
+                              right: 0,
+                              child: FlFloatingHeader(
+                                title: _titles[_tabIndex],
+                                actions: [liveHeaderActions],
                               ),
-                              topUpdateCapsule,
-                            ],
-                          ),
+                            ),
+                            topUpdateCapsule,
+                          ],
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
-              Positioned.fill(child: festiveOverlayLayer),
-            ],
-          ),
-        ),
-      );
-    }
-
-    // Mobile: True scroll-under-glass layout backed by single-pass HaiLanGlassHost (zero BackdropFilter).
-    return Scaffold(
-      resizeToAvoidBottomInset: false,
-      body: Listener(
-        behavior: HitTestBehavior.translucent,
-        onPointerDown: _festiveEffectCtrl.onPointerDown,
-        onPointerMove: _festiveEffectCtrl.onPointerMove,
-        onPointerUp: _festiveEffectCtrl.onPointerUp,
-        onPointerCancel: _festiveEffectCtrl.onPointerCancel,
-        child: Stack(
-          children: [
-            HaiLanGlassHost(
+            )
+          : HaiLanGlassHost(
               enabled: glassOn,
               highQuality: highQuality,
               fallbackBackground: pageBg,
@@ -598,10 +579,20 @@ class _HomeShellState extends State<HomeShell>
                 ),
               ),
             ),
+    );
 
-            // 5. Non-interactive seasonal frost, dock snow accumulation & depth particle overlay
-            //    Mounted ABOVE HaiLanGlassHost so snow rests cleanly over glass lips without triggering
-            //    backdrop recaptures on every snow frame.
+    return Scaffold(
+      resizeToAvoidBottomInset: isWide,
+      body: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: _festiveEffectCtrl.onPointerDown,
+        onPointerMove: _festiveEffectCtrl.onPointerMove,
+        onPointerUp: _festiveEffectCtrl.onPointerUp,
+        onPointerCancel: _festiveEffectCtrl.onPointerCancel,
+        child: Stack(
+          children: [
+            uiFrostWrappedBody,
+            // Non-interactive seasonal dock icing, accumulating snow & depth snowfall overlay
             Positioned.fill(child: festiveOverlayLayer),
           ],
         ),

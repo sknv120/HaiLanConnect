@@ -234,7 +234,7 @@ abstract final class FestiveCalendar {
             ? const [
                 '圣诞快乐，愿漫天飞雪带来好运与满载 ❄️',
                 '冬夜星光，愿服务器整晚丝滑在线 🎄',
-                '平安喜乐，划过屏幕边角可融化冰霜 ☃️',
+                '平安喜乐，拂过底栏可扫雪融霜 ☃️',
               ]
             : isSolstice
                 ? const [
@@ -245,7 +245,7 @@ abstract final class FestiveCalendar {
                 : const [
                     '冬日飘雪，愿服务器始终稳如 20.0 TPS ❄️',
                     '岁末微雪，低延迟满帧陪伴每一刻 ✨',
-                    '划过边角可融霜，拂过底栏可扫雪 ☃️',
+                    '卡片与底栏会越积越厚，拂过即可扫雪 ☃️',
                   ],
       );
     }

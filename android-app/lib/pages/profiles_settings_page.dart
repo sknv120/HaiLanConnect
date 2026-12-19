@@ -718,7 +718,7 @@ class ProfilesSettingsPage extends StatelessWidget {
               title: '节日氛围彩蛋',
               subtitle: controller.activeHoliday != null
                   ? (controller.activeHoliday!.kind == FestiveKind.winterSnow
-                      ? '当前节日：${controller.activeHoliday!.name} · 积雪会随飘雪渐厚，划过边角可融霜，拂过底栏可扫雪'
+                      ? '当前节日：${controller.activeHoliday!.name} · 卡片与玻璃组件会凝霜结冰并随飘雪越积越厚，拂过底栏可扫雪融霜'
                       : '当前节日：${controller.activeHoliday!.name} · 长按主页卡片可触发节日特效')
                   : '在冬雪、新年、春节、端午、中秋、国庆等节日期间自动呈现',
               value: controller.festiveEffectsEnabled,

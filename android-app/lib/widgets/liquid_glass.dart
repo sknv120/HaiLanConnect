@@ -7,6 +7,7 @@ import 'package:flutter/scheduler.dart';
 
 import '../theme/flclash_theme.dart';
 import 'elastic_motion.dart';
+import 'festive/ui_frost_decoration.dart';
 
 part 'liquid_glass_host.dart';
 
@@ -617,32 +618,39 @@ class FlGlassBarButton extends StatelessWidget {
       child: SizedBox(
         height: 44,
         width: label == null ? 44 : null,
-        child: LiquidGlassPane(
-          style: style,
-          borderRadius: FlCorner.full,
-          shadows: FlShadows.dock(context),
-          group: _barGroup,
-          holdPadding: 12.0,
-          padding: label == null
-              ? EdgeInsets.zero
-              : const EdgeInsets.symmetric(horizontal: 14),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, size: 20, color: fg),
-              if (label != null) ...[
-                const SizedBox(width: 6),
-                Text(
-                  label!,
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                    color: fg,
+        child: FestiveUiFrostWrapper(
+          kind: UiFrostKind.glassPillButton,
+          cornerRadius: 22.0,
+          seed: (tooltip.hashCode ^ icon.codePoint).abs(),
+          allowIcicles: false,
+          snowScale: label == null ? 0.88 : 1.0,
+          child: LiquidGlassPane(
+            style: style,
+            borderRadius: FlCorner.full,
+            shadows: FlShadows.dock(context),
+            group: _barGroup,
+            holdPadding: 12.0,
+            padding: label == null
+                ? EdgeInsets.zero
+                : const EdgeInsets.symmetric(horizontal: 14),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, size: 20, color: fg),
+                if (label != null) ...[
+                  const SizedBox(width: 6),
+                  Text(
+                    label!,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: fg,
+                    ),
                   ),
-                ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),
