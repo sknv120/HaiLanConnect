@@ -259,6 +259,9 @@ class _FestiveOverlayState extends State<FestiveOverlay>
       ).then((_) {
         if (mounted) {
           _paintTick.value++;
+          final cur = widget.controller.cardSnowProgress.value;
+          widget.controller.cardSnowProgress.value =
+              cur < 0.99 ? cur + 0.001 : cur - 0.001;
         }
       }),
     );

@@ -241,7 +241,7 @@ class FestiveWinterAssets {
           FrostBranchSegment(
             start: cur,
             end: next,
-            width: math.max(0.65, width * (1.0 - t0 * 0.58)),
+            width: math.max(extent * 0.004, width * (1.0 - t0 * 0.58)),
             order: segOrder,
             density: segDensity,
             facet: segFacet,
